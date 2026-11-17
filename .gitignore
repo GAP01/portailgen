@@ -1,1 +1,6 @@
 .superpowers/
+target/
+node_modules/
+dist/
+*.iml
+.idea/
