@@ -11,7 +11,8 @@ import tools.jackson.databind.json.JsonMapper;
 public record Overrides(String centralTable, Map<String, TableOverride> tables,
     Map<String, LinkOverride> links, List<ExtraLink> extraLinks, List<String> removedLinks) {
 
-  private static final JsonMapper MAPPER = JsonMapper.builder().build();
+  private static final JsonMapper MAPPER = JsonMapper.builder()
+      .enable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
 
   public Overrides {
     tables = tables == null ? Map.of() : tables;

@@ -56,6 +56,13 @@ class OverridesMergerTest {
   }
 
   @Test
+  void unknownKeyFailsInsteadOfBeingDropped(@TempDir Path dir) throws Exception {
+    Path f = dir.resolve("o.json");
+    Files.writeString(f, "{\"centralTabel\": \"PERSONNE\"}");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> Overrides.read(f)).isNotNull();
+  }
+
+  @Test
   void reanalysisKeepsOverrides() {
     OverridesMerger merger = new OverridesMerger();
     AnalysisReport a = merger.merge(detected(), base());

@@ -63,6 +63,23 @@ class AnalyseCommandTest {
   }
 
   @Test
+  void unknownOverridesKeyIsInputError(@TempDir Path dir) throws Exception {
+    Path bad = dir.resolve("overrides.json");
+    Files.writeString(bad, "{\"centralTabel\": \"PERSONNE\"}");
+    Result r = run("analyse", "--ddl", DDL, "--overrides", bad.toString(), "--out",
+        dir.resolve("m.json").toString());
+    assertThat(r.code()).isEqualTo(2);
+    assertThat(r.err()).contains("overrides.json").contains("invalide");
+  }
+
+  @Test
+  void unwritableOutIsInputError(@TempDir Path dir) {
+    Result r = run("analyse", "--ddl", DDL, "--out", dir.resolve("absent/sub/m.json").toString());
+    assertThat(r.code()).isEqualTo(2);
+    assertThat(r.err()).contains("m.json");
+  }
+
+  @Test
   void badJdbcIsInputError(@TempDir Path dir) throws Exception {
     Path mm = dir.resolve("m.json");
     Result a = run("analyse", "--ddl", DDL, "--overrides", OVERRIDES, "--out", mm.toString());

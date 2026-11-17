@@ -97,7 +97,11 @@ final class AnalyseCommand implements Callable<Integer> {
     }
 
     AnalysisReport report = new OverridesMerger().merge(new Detector().detect(raw, label), ov);
-    MetaModelJson.write(report.model(), out);
+    try {
+      MetaModelJson.write(report.model(), out);
+    } catch (RuntimeException e) {
+      throw new InputException("Impossible d'écrire le métamodèle (" + out + ") : " + e.getMessage());
+    }
     stdout.println("Métamodèle écrit : " + out + " (" + report.model().tables().size() + " tables, "
         + report.model().links().size() + " liens, table centrale : " + report.model().centralTable() + ")");
     for (String w : report.warnings()) {

@@ -62,7 +62,9 @@ final class SeedCommand implements Callable<Integer> {
     ds.setPassword(password);
     ds.setLoginTimeout(10);
     try (Connection c = ds.getConnection()) {
-      c.isValid(5);
+      if (!c.isValid(5)) {
+        throw new InputException("Connexion invalide (" + url + ")");
+      }
     } catch (SQLException e) {
       throw new InputException("Connexion impossible (" + url + ") : " + e.getMessage());
     }
