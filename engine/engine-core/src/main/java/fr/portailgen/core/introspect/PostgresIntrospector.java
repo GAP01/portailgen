@@ -55,9 +55,11 @@ public final class PostgresIntrospector {
       }
 
       List<String> names = new ArrayList<>();
-      try (ResultSet rs = md.getTables(null, schema, "%", new String[] {"TABLE"})) {
+      try (ResultSet rs = md.getTables(null, escape(md, schema), "%", new String[] {"TABLE"})) {
         while (rs.next()) {
-          names.add(rs.getString("TABLE_NAME"));
+          if (schema.equals(rs.getString("TABLE_SCHEM"))) {
+            names.add(rs.getString("TABLE_NAME"));
+          }
         }
       }
 
@@ -77,8 +79,11 @@ public final class PostgresIntrospector {
   private static List<RawColumn> columns(DatabaseMetaData md, String schema, String table,
       Map<String, String> comments) throws SQLException {
     List<RawColumn> cols = new ArrayList<>();
-    try (ResultSet rs = md.getColumns(null, schema, table, "%")) {
+    try (ResultSet rs = md.getColumns(null, escape(md, schema), escape(md, table), "%")) {
       while (rs.next()) {
+        if (!schema.equals(rs.getString("TABLE_SCHEM")) || !table.equals(rs.getString("TABLE_NAME"))) {
+          continue;
+        }
         String name = rs.getString("COLUMN_NAME");
         String type = nativeType(rs.getString("TYPE_NAME"));
         int size = rs.getInt("COLUMN_SIZE");
@@ -155,6 +160,12 @@ public final class PostgresIntrospector {
           target.get(fk), list.stream().map(Part::to).toList(), cascade.get(fk)));
     });
     return result;
+  }
+
+  /** Échappe {@code _}, {@code %} et le caractère d'échappement : ce sont des jokers LIKE en JDBC. */
+  private static String escape(DatabaseMetaData md, String value) throws SQLException {
+    String esc = md.getSearchStringEscape();
+    return value.replace(esc, esc + esc).replace("_", esc + "_").replace("%", esc + "%");
   }
 
   private static String blankToNull(String s) {

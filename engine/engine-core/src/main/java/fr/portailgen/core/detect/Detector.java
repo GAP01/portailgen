@@ -191,6 +191,10 @@ public final class Detector {
       case "BOOLEAN":
         return SqlType.BOOLEAN;
       default:
+        if (base.startsWith("FLOAT") || base.startsWith("DOUBLE") || base.equals("REAL")
+            || base.equals("BINARY_FLOAT") || base.equals("BINARY_DOUBLE")) {
+          return SqlType.DECIMAL;
+        }
         return base.startsWith("TIMESTAMP") ? SqlType.TIMESTAMP : SqlType.OTHER;
     }
   }

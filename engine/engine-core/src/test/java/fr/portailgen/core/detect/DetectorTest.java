@@ -170,12 +170,14 @@ class DetectorTest {
         col("E", "NUMBER", true, null), col("F", "DATE", true, null),
         col("G", "TIMESTAMP(6) WITH TIME ZONE", true, null),
         col("H", "BOOLEAN", true, null), col("I", "VIRTUAL", true, null),
-        col("J", "SMALLINT", true, null), col("K", "FLOAT", true, null)));
+        col("J", "SMALLINT", true, null), col("K", "FLOAT", true, null),
+        col("L", "DOUBLE PRECISION", true, null), col("M", "REAL", true, null),
+        col("N", "BINARY_DOUBLE", true, null), col("O", "FLOAT8", true, null)));
     var cols = run(List.of(t), List.of()).model().tables().get(0).columns();
     assertThat(cols.stream().map(MetaColumn::type)).containsExactly(
         SqlType.STRING, SqlType.TEXT, SqlType.INTEGER, SqlType.DECIMAL, SqlType.DECIMAL,
         SqlType.DATE, SqlType.TIMESTAMP, SqlType.BOOLEAN, SqlType.OTHER, SqlType.INTEGER,
-        SqlType.DECIMAL);
+        SqlType.DECIMAL, SqlType.DECIMAL, SqlType.DECIMAL, SqlType.DECIMAL, SqlType.DECIMAL);
     assertThat(cols.get(6).nativeType()).isEqualTo("TIMESTAMP(6) WITH TIME ZONE");
     assertThat(cols).noneMatch(MetaColumn::hidden);
   }

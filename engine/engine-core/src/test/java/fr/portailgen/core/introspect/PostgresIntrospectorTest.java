@@ -50,6 +50,12 @@ class PostgresIntrospectorTest {
           + " PRIMARY KEY (\"NUM_CTR\", \"ID_PERSONNE\"),"
           + " CONSTRAINT \"FK_BEN_CTR\" FOREIGN KEY (\"NUM_CTR\") REFERENCES \"CONTRAT\"(\"NUM_CTR\") ON DELETE CASCADE,"
           + " CONSTRAINT \"FK_BEN_PER\" FOREIGN KEY (\"ID_PERSONNE\") REFERENCES \"PERSONNE\"(\"ID_PERSONNE\"))");
+      s.execute("CREATE TABLE \"A_B\" (\"ID\" BIGINT PRIMARY KEY, \"ONLY_UNDERSCORE\" VARCHAR(5))");
+      s.execute("CREATE TABLE \"AXB\" (\"ID\" BIGINT PRIMARY KEY, \"ONLY_X\" VARCHAR(5))");
+      s.execute("CREATE SCHEMA \"S_1\"");
+      s.execute("CREATE SCHEMA \"SX1\"");
+      s.execute("CREATE TABLE \"S_1\".\"T1\" (\"C_UNDER\" BIGINT PRIMARY KEY)");
+      s.execute("CREATE TABLE \"SX1\".\"T1\" (\"C_X\" BIGINT PRIMARY KEY)");
       s.execute("CREATE VIEW \"V_PERSONNE\" AS SELECT \"ID_PERSONNE\" FROM \"PERSONNE\"");
     }
   }
@@ -65,7 +71,7 @@ class PostgresIntrospectorTest {
   @Test
   void readsOnlyOrdinaryTablesWithExactNames() {
     assertThat(read().tables()).extracting(RawTable::name)
-        .containsExactlyInAnyOrder("PERSONNE", "CONTRAT", "BENEFICIAIRE");
+        .containsExactlyInAnyOrder("PERSONNE", "CONTRAT", "BENEFICIAIRE", "A_B", "AXB");
   }
 
   @Test
@@ -120,6 +126,20 @@ class PostgresIntrospectorTest {
     assertThat(ctr.onDeleteCascade()).isTrue();
     RawForeignKey per = fks.stream().filter(f -> f.constraintName().equals("FK_BEN_PER")).findFirst().orElseThrow();
     assertThat(per.onDeleteCascade()).isFalse();
+  }
+
+  @Test
+  void underscoreInTableNameIsNotAWildcard() {
+    RawSchema raw = read();
+    assertThat(table(raw, "A_B").columns()).extracting(RawColumn::name).containsExactly("ID", "ONLY_UNDERSCORE");
+    assertThat(table(raw, "AXB").columns()).extracting(RawColumn::name).containsExactly("ID", "ONLY_X");
+  }
+
+  @Test
+  void underscoreInSchemaNameIsNotAWildcard() {
+    RawSchema raw = new PostgresIntrospector().read(ds, "S_1");
+    assertThat(raw.tables()).extracting(RawTable::name).containsExactly("T1");
+    assertThat(raw.tables().get(0).columns()).extracting(RawColumn::name).containsExactly("C_UNDER");
   }
 
   @Test
