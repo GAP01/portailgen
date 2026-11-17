@@ -181,6 +181,33 @@ class DetectorTest {
   }
 
   @Test
+  void numberPrecisionWithoutScaleIsInteger() {
+    var t = table("T", List.of(
+        new RawColumn("A", "NUMBER", null, 10, null, true, null),
+        new RawColumn("B", "NUMBER", null, null, null, true, null),
+        new RawColumn("C", "NUMBER", null, null, 0, true, null)));
+    var cols = run(List.of(t), List.of()).model().tables().get(0).columns();
+    assertThat(cols.stream().map(MetaColumn::type))
+        .containsExactly(SqlType.INTEGER, SqlType.DECIMAL, SqlType.INTEGER);
+  }
+
+  @Test
+  void lowerCaseConventionColumnIsDetected() {
+    var t = table("T", List.of(num("ID", false), str("assure_r_personne")), "ID");
+    var r = run(List.of(personne(), t), List.of());
+    assertThat(r.model().links()).hasSize(1);
+    assertThat(r.model().links().get(0).toTable()).isEqualTo("PERSONNE");
+  }
+
+  @Test
+  void conventionLinkInsidePkIsComposition() {
+    var t = table("T", List.of(num("ID", false), col("P_R_PERSONNE", "NUMBER", false, null)),
+        "ID", "P_R_PERSONNE");
+    var r = run(List.of(personne(), t), List.of());
+    assertThat(r.model().linksFrom("T").get(0).kind()).isEqualTo(LinkKind.COMPOSITION);
+  }
+
+  @Test
   void tableWithoutPkWarns() {
     var j = table("JOURNAL_EDITION", List.of(str("TEXTE")));
     var r = run(List.of(j), List.of());

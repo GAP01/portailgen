@@ -182,7 +182,8 @@ public final class Detector {
       case "INTEGER", "BIGINT", "INT", "SMALLINT":
         return SqlType.INTEGER;
       case "NUMBER":
-        return c.scale() != null && c.scale() == 0 ? SqlType.INTEGER : SqlType.DECIMAL;
+        boolean scaleZero = c.scale() != null ? c.scale() == 0 : c.precision() != null;
+        return scaleZero ? SqlType.INTEGER : SqlType.DECIMAL;
       case "NUMERIC", "DECIMAL", "FLOAT":
         return SqlType.DECIMAL;
       case "DATE":
