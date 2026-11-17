@@ -1,0 +1,178 @@
+package fr.portailgen.api;
+
+import fr.portailgen.core.model.MetaColumn;
+import fr.portailgen.core.model.MetaLink;
+import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaTable;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Acces en lecture seule, pilote par le metamodele. */
+public final class RowRepository {
+
+  private final JdbcTemplate jdbc;
+  private final MetaModel model;
+  private final SqlBuilder sql = new SqlBuilder();
+
+  public RowRepository(JdbcTemplate jdbc, MetaModel model) {
+    this.jdbc = jdbc;
+    this.model = model;
+  }
+
+  private MetaTable table(String name) {
+    return model.table(name).orElseThrow(() -> new UnknownObjectException("Table inconnue : " + name));
+  }
+
+  /** Conversion chaine vers le type Java de la colonne ; null si impossible. */
+  private static Object convert(MetaColumn c, String v) {
+    try {
+      return switch (c.type()) {
+        case INTEGER -> Long.valueOf(v.trim());
+        case DECIMAL -> new BigDecimal(v.trim());
+        case DATE -> LocalDate.parse(v.trim());
+        case TIMESTAMP -> LocalDateTime.parse(v.trim());
+        case BOOLEAN -> {
+          String s = v.trim().toLowerCase();
+          if (s.equals("true") || s.equals("false")) {
+            yield Boolean.valueOf(s);
+          }
+          throw new IllegalArgumentException(v);
+        }
+        default -> v;
+      };
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  private static List<Object> convertKey(MetaTable t, List<String> cols, List<String> values) {
+    if (values == null || values.size() != cols.size()) {
+      return null;
+    }
+    List<Object> out = new ArrayList<>();
+    for (int i = 0; i < cols.size(); i++) {
+      if (values.get(i) == null) {
+        return null;
+      }
+      Object o = convert(SqlBuilder.column(t, cols.get(i)), values.get(i));
+      if (o == null) {
+        return null;
+      }
+      out.add(o);
+    }
+    return out;
+  }
+
+  private static Map<String, Object> mapRow(MetaTable t, ResultSet rs) throws SQLException {
+    Map<String, Object> row = new LinkedHashMap<>();
+    for (MetaColumn c : t.columns()) {
+      if (c.hidden() && !t.primaryKey().contains(c.name())) {
+        continue;
+      }
+      row.put(c.name(), rs.getObject(c.name()));
+    }
+    return row;
+  }
+
+  private static void checkPaging(int page, int size) {
+    if (page < 0 || size < 1) {
+      throw new IllegalArgumentException("pagination invalide");
+    }
+  }
+
+  private static Object[] withPaging(List<Object> params, int page, int size) {
+    List<Object> all = new ArrayList<>(params);
+    all.add(size);
+    all.add((long) page * size);
+    return all.toArray();
+  }
+
+  public Optional<Map<String, Object>> findById(String tableName, List<String> pk) {
+    MetaTable t = table(tableName);
+    if (t.primaryKey().isEmpty()) {
+      return Optional.empty();
+    }
+    List<Object> params = convertKey(t, t.primaryKey(), pk);
+    if (params == null) {
+      return Optional.empty();
+    }
+    var q = sql.selectById(t);
+    return jdbc.query(q.sql(), (rs, i) -> mapRow(t, rs), params.toArray()).stream().findFirst();
+  }
+
+  public Page<Map<String, Object>> page(String tableName, int page, int size) {
+    MetaTable t = table(tableName);
+    checkPaging(page, size);
+    Long total = jdbc.queryForObject(sql.countAll(t).sql(), Long.class);
+    var items = jdbc.query(sql.selectPage(t, page, size).sql(), (rs, i) -> mapRow(t, rs),
+        withPaging(List.of(), page, size));
+    return new Page<>(items, page, size, total == null ? 0 : total);
+  }
+
+  private MetaLink link(String parentTable, String linkId) {
+    table(parentTable);
+    MetaLink l = model.links().stream().filter(x -> x.id().equals(linkId)).findFirst()
+        .orElseThrow(() -> new UnknownObjectException("Lien inconnu : " + linkId));
+    if (!l.toTable().equals(parentTable)) {
+      throw new UnknownObjectException("Lien " + linkId + " ne cible pas " + parentTable);
+    }
+    return l;
+  }
+
+  /** Valeurs des colonnes cibles du lien dans la ligne parent, ou null (parent absent, cle invalide, NULL). */
+  private List<Object> parentValues(MetaTable parent, MetaLink l, List<String> parentPk) {
+    if (parent.primaryKey().isEmpty()) {
+      return null;
+    }
+    List<Object> key = convertKey(parent, parent.primaryKey(), parentPk);
+    if (key == null) {
+      return null;
+    }
+    var q = sql.selectValuesById(parent, l.toColumns());
+    List<List<Object>> rows = jdbc.query(q.sql(), (rs, i) -> {
+      List<Object> vals = new ArrayList<>();
+      for (int k = 1; k <= l.toColumns().size(); k++) {
+        vals.add(rs.getObject(k));
+      }
+      return vals;
+    }, key.toArray());
+    if (rows.isEmpty() || rows.get(0).contains(null)) {
+      return null;
+    }
+    return rows.get(0);
+  }
+
+  public Page<Map<String, Object>> children(String parentTable, List<String> parentPk, String linkId, int page,
+      int size) {
+    MetaLink l = link(parentTable, linkId);
+    checkPaging(page, size);
+    MetaTable child = table(l.fromTable());
+    List<Object> vals = parentValues(table(parentTable), l, parentPk);
+    if (vals == null) {
+      return new Page<>(List.of(), page, size, 0);
+    }
+    Long total = jdbc.queryForObject(sql.countChildren(child, l).sql(), Long.class, vals.toArray());
+    var items = jdbc.query(sql.selectChildren(child, l, page, size).sql(), (rs, i) -> mapRow(child, rs),
+        withPaging(vals, page, size));
+    return new Page<>(items, page, size, total == null ? 0 : total);
+  }
+
+  public long countChildren(String parentTable, List<String> parentPk, String linkId) {
+    MetaLink l = link(parentTable, linkId);
+    List<Object> vals = parentValues(table(parentTable), l, parentPk);
+    if (vals == null) {
+      return 0;
+    }
+    Long total = jdbc.queryForObject(sql.countChildren(table(l.fromTable()), l).sql(), Long.class, vals.toArray());
+    return total == null ? 0 : total;
+  }
+}

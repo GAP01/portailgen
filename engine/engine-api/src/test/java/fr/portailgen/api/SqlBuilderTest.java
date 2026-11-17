@@ -1,0 +1,61 @@
+package fr.portailgen.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import fr.portailgen.core.model.LinkKind;
+import fr.portailgen.core.model.LinkSource;
+import fr.portailgen.core.model.MetaColumn;
+import fr.portailgen.core.model.MetaLink;
+import fr.portailgen.core.model.MetaTable;
+import fr.portailgen.core.model.SqlType;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class SqlBuilderTest {
+
+  static MetaColumn col(String n, SqlType t, boolean hidden) {
+    return new MetaColumn(n, n, t, "X", null, null, null, true, hidden);
+  }
+
+  final MetaTable contrat = new MetaTable("CONTRAT", "Contrat",
+      List.of(col("NUM_CTR", SqlType.STRING, false), col("ASSURE_R_PERSONNE", SqlType.INTEGER, false),
+          col("DT_EFF_CTR", SqlType.DATE, false)),
+      List.of("NUM_CTR"), List.of());
+
+  @Test
+  void quotesIdentifiersAndBindsValues() {
+    var q = new SqlBuilder().selectById(contrat);
+    assertThat(q.sql()).isEqualTo(
+        "SELECT \"NUM_CTR\", \"ASSURE_R_PERSONNE\", \"DT_EFF_CTR\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" = ?");
+    assertThat(q.paramColumns()).containsExactly("NUM_CTR");
+  }
+
+  @Test
+  void hiddenColumnsNotSelectedButPkIs() {
+    var t = new MetaTable("T", "T", List.of(col("A", SqlType.STRING, true), col("B", SqlType.STRING, true),
+        col("C", SqlType.STRING, false)), List.of("A"), List.of());
+    assertThat(new SqlBuilder().selectPage(t, 0, 20).sql())
+        .isEqualTo("SELECT \"A\", \"C\" FROM \"T\" ORDER BY \"A\" LIMIT ? OFFSET ?");
+  }
+
+  @Test
+  void doublesQuotesAndOrdersByFirstColumnWithoutPk() {
+    var t = new MetaTable("we\"ird", "T", List.of(col("a\"b", SqlType.STRING, false)), List.of(), List.of());
+    assertThat(new SqlBuilder().selectPage(t, 2, 10).sql())
+        .isEqualTo("SELECT \"a\"\"b\" FROM \"we\"\"ird\" ORDER BY \"a\"\"b\" LIMIT ? OFFSET ?");
+  }
+
+  @Test
+  void childrenFilterOnChildSide() {
+    var link = new MetaLink("CONTRAT(ASSURE_R_PERSONNE)->PERSONNE", "CONTRAT", List.of("ASSURE_R_PERSONNE"),
+        "PERSONNE", List.of("ID"), LinkKind.REFERENCE, LinkSource.NAMING_CONVENTION, 0.9);
+    var b = new SqlBuilder();
+    var q = b.selectChildren(contrat, link, 0, 20);
+    assertThat(q.sql()).isEqualTo("SELECT \"NUM_CTR\", \"ASSURE_R_PERSONNE\", \"DT_EFF_CTR\" FROM \"CONTRAT\""
+        + " WHERE \"ASSURE_R_PERSONNE\" = ? ORDER BY \"NUM_CTR\" LIMIT ? OFFSET ?");
+    assertThat(q.paramColumns()).containsExactly("ASSURE_R_PERSONNE");
+    var c = b.countChildren(contrat, link);
+    assertThat(c.sql()).isEqualTo("SELECT COUNT(*) FROM \"CONTRAT\" WHERE \"ASSURE_R_PERSONNE\" = ?");
+    assertThat(c.paramColumns()).containsExactly("ASSURE_R_PERSONNE");
+  }
+}

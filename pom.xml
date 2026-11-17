@@ -10,6 +10,7 @@
 
   <modules>
     <module>engine/engine-core</module>
+    <module>engine/engine-api</module>
     <module>engine/engine-cli</module>
   </modules>
 
