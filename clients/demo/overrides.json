@@ -1,0 +1,18 @@
+{
+  "centralTable": "PERSONNE",
+  "tables": {
+    "PERSONNE": { "label": "Personne" },
+    "CONTRAT": {
+      "label": "Contrat",
+      "displayColumns": ["NUM_CTR"],
+      "columns": {
+        "DT_TERME": { "label": "Date de terme" }
+      }
+    }
+  },
+  "links": {
+    "VERSEMENT(NUM_CTR)->CONTRAT": { "kind": "COMPOSITION" }
+  },
+  "extraLinks": [],
+  "removedLinks": []
+}
