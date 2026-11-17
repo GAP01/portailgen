@@ -1,0 +1,55 @@
+package fr.portailgen.core.overrides;
+
+import fr.portailgen.core.model.LinkKind;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Corrections manuelles d'un administrateur (fichier {@code overrides.json}), réappliquées à chaque analyse. */
+public record Overrides(String centralTable, Map<String, TableOverride> tables,
+    Map<String, LinkOverride> links, List<ExtraLink> extraLinks, List<String> removedLinks) {
+
+  private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+  public Overrides {
+    tables = tables == null ? Map.of() : tables;
+    links = links == null ? Map.of() : links;
+    extraLinks = extraLinks == null ? List.of() : extraLinks;
+    removedLinks = removedLinks == null ? List.of() : removedLinks;
+  }
+
+  public record TableOverride(String label, List<String> displayColumns, Map<String, ColumnOverride> columns) {
+    public TableOverride {
+      columns = columns == null ? Map.of() : columns;
+    }
+  }
+
+  public record ColumnOverride(String label, Boolean hidden) {
+  }
+
+  public record LinkOverride(LinkKind kind) {
+  }
+
+  public record ExtraLink(String fromTable, List<String> fromColumns, String toTable,
+      List<String> toColumns, LinkKind kind) {
+    public ExtraLink {
+      fromColumns = fromColumns == null ? List.of() : fromColumns;
+      toColumns = toColumns == null ? List.of() : toColumns;
+    }
+  }
+
+  public static Overrides empty() {
+    return new Overrides(null, null, null, null, null);
+  }
+
+  /** Fichier absent → corrections vides ; toute section absente → vide. */
+  public static Overrides read(Path file) {
+    if (!Files.exists(file)) {
+      return empty();
+    }
+    Overrides o = MAPPER.readValue(file.toFile(), Overrides.class);
+    return o == null ? empty() : o;
+  }
+}
