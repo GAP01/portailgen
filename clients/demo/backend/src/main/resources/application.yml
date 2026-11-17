@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/demo
+    username: demo
+    password: demo
+portail:
+  metamodel: ../metamodel.json
+server:
+  port: 8080

@@ -1,0 +1,31 @@
+package fr.portailgen.api;
+
+import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaModelJson;
+import java.nio.file.Path;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+@AutoConfiguration(afterName = "org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration")
+@ConditionalOnProperty("portail.metamodel")
+@EnableConfigurationProperties(PortailProperties.class)
+public class PortailAutoConfiguration {
+
+  @Bean
+  MetaModel portailMetaModel(PortailProperties props) {
+    return MetaModelJson.read(Path.of(props.getMetamodel()));
+  }
+
+  @Bean
+  RowRepository portailRowRepository(JdbcTemplate jdbc, MetaModel model) {
+    return new RowRepository(jdbc, model);
+  }
+
+  @Bean
+  ObjetsController portailObjetsController(MetaModel model, RowRepository repo) {
+    return new ObjetsController(model, repo);
+  }
+}
