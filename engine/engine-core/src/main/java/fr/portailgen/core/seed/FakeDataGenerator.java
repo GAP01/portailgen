@@ -48,17 +48,33 @@ public final class FakeDataGenerator {
   record Plan(List<MetaTable> order, Set<MetaLink> deferred) {
   }
 
-  /** Lignes générées d'une table, conservées en mémoire pour référencer les enfants. */
+  /**
+   * Lignes générées d'une table. Seules les colonnes utiles aux étapes suivantes (clés référencées
+   * par des liens, clé primaire des tables à mise à jour différée) sont conservées en mémoire ; les
+   * lignes complètes sont insérées au fil de l'eau.
+   */
   private static final class Rows {
     final MetaTable table;
     final Map<String, Integer> index = new HashMap<>();
+    final List<String> keep;
+    final int[] keepFullIdx;
+    final Map<String, Integer> keepIndex = new HashMap<>();
     final List<Object[]> data = new ArrayList<>();
-    final Set<List<Object>> pks = new HashSet<>();
+    Set<List<Object>> pks = new HashSet<>();
+    int count;
+    PreparedStatement ps;
+    int pending;
 
-    Rows(MetaTable table) {
+    Rows(MetaTable table, List<String> keep) {
       this.table = table;
       for (int i = 0; i < table.columns().size(); i++) {
         index.put(table.columns().get(i).name(), i);
+      }
+      this.keep = keep;
+      this.keepFullIdx = new int[keep.size()];
+      for (int i = 0; i < keep.size(); i++) {
+        keepIndex.put(keep.get(i), i);
+        keepFullIdx[i] = index.get(keep.get(i));
       }
     }
   }
@@ -81,11 +97,19 @@ public final class FakeDataGenerator {
     try (Connection c = ds.getConnection()) {
       c.setAutoCommit(false);
       try {
-        for (MetaTable t : plan.order()) {
-          Rows rows = new Rows(t);
+        Map<String, Integer> lastUse = lastUse();
+        for (int pos = 0; pos < plan.order().size(); pos++) {
+          MetaTable t = plan.order().get(pos);
+          Rows rows = new Rows(t, keptColumns(t));
           rowsByTable.put(t.name(), rows);
-          generate(rows);
-          insert(c, rows);
+          generate(c, rows);
+          // libère les tables dont plus aucune table restante n'a besoin
+          for (var it = rowsByTable.entrySet().iterator(); it.hasNext();) {
+            var e = it.next();
+            if (lastUse.get(e.getKey()) <= pos) {
+              it.remove();
+            }
+          }
         }
         for (MetaLink l : plan.deferred()) {
           updateDeferred(c, l);
@@ -193,6 +217,48 @@ public final class FakeDataGenerator {
 
   // ---------------------------------------------------------------- génération
 
+  /** Colonnes à garder en mémoire : cibles des liens entrants + clé primaire si mise à jour différée. */
+  private List<String> keptColumns(MetaTable t) {
+    Set<String> keep = new LinkedHashSet<>();
+    boolean deferredFrom = false;
+    for (MetaLink l : model.links()) {
+      if (model.table(l.fromTable()).isEmpty() || model.table(l.toTable()).isEmpty()) {
+        continue;
+      }
+      if (l.toTable().equals(t.name())) {
+        keep.addAll(l.toColumns());
+      }
+      if (plan.deferred().contains(l) && l.fromTable().equals(t.name())) {
+        deferredFrom = true;
+      }
+    }
+    if (deferredFrom) {
+      keep.addAll(t.primaryKey());
+    }
+    return new ArrayList<>(keep);
+  }
+
+  /** Position (dans l'ordre) après laquelle les lignes d'une table ne servent plus ; fin = mises à jour. */
+  private Map<String, Integer> lastUse() {
+    Map<String, Integer> pos = new HashMap<>();
+    for (int i = 0; i < plan.order().size(); i++) {
+      pos.put(plan.order().get(i).name(), i);
+    }
+    Map<String, Integer> last = new HashMap<>(pos); // par défaut : juste après sa propre génération
+    for (MetaLink l : model.links()) {
+      if (!pos.containsKey(l.fromTable()) || !pos.containsKey(l.toTable())) {
+        continue;
+      }
+      if (plan.deferred().contains(l)) {
+        last.put(l.fromTable(), Integer.MAX_VALUE);
+        last.put(l.toTable(), Integer.MAX_VALUE);
+      } else {
+        last.merge(l.toTable(), pos.get(l.fromTable()), Math::max);
+      }
+    }
+    return last;
+  }
+
   private List<MetaLink> outgoing(MetaTable t) {
     return model.links().stream()
         .filter(l -> l.fromTable().equals(t.name()) && !plan.deferred().contains(l)
@@ -200,9 +266,25 @@ public final class FakeDataGenerator {
         .toList();
   }
 
-  private void generate(Rows rows) {
+  private void generate(Connection c, Rows rows) throws SQLException {
     MetaTable t = rows.table;
     List<MetaLink> outs = outgoing(t);
+    rows.ps = c.prepareStatement("INSERT INTO " + DemoSchemaWriter.q(t.name()) + " ("
+        + DemoSchemaWriter.cols(t.columns().stream().map(MetaColumn::name).toList()) + ") VALUES ("
+        + String.join(", ", java.util.Collections.nCopies(t.columns().size(), "?")) + ")");
+    try {
+      generateRows(rows, outs);
+      if (rows.pending > 0) {
+        rows.ps.executeBatch();
+      }
+    } finally {
+      rows.ps.close();
+      rows.pks = null;
+    }
+  }
+
+  private void generateRows(Rows rows, List<MetaLink> outs) throws SQLException {
+    MetaTable t = rows.table;
     MetaLink main = null;
     if (!t.name().equals(model.centralTable())) {
       for (MetaLink l : outs) {
@@ -246,7 +328,8 @@ public final class FakeDataGenerator {
     return null;
   }
 
-  private void addRow(Rows rows, List<MetaLink> outs, MetaLink main, Object[] mainParent, int ordinal) {
+  private void addRow(Rows rows, List<MetaLink> outs, MetaLink main, Object[] mainParent, int ordinal)
+      throws SQLException {
     MetaTable t = rows.table;
     int n = t.columns().size();
     Object[] v = new Object[n];
@@ -290,7 +373,7 @@ public final class FakeDataGenerator {
           continue;
         }
         MetaColumn fromCol = t.columns().get(idx);
-        Object value = parent == null ? null : parent[parents.index.get(l.toColumns().get(i))];
+        Object value = parent == null ? null : parent[parents.keepIndex.get(l.toColumns().get(i))];
         if ((orphan && i == 0) || parent == null) {
           Object o = orphanValue(fromCol);
           if (o != null) {
@@ -310,7 +393,7 @@ public final class FakeDataGenerator {
       }
       MetaColumn c = t.columns().get(i);
       if (pk.contains(c.name())) {
-        v[i] = pkValue(c, singlePk ? rows.data.size() + 1L : ordinal);
+        v[i] = pkValue(c, singlePk ? rows.count + 1L : ordinal);
       } else if (c.nullable() && rnd.nextDouble() < NULL_VALUE_RATE) {
         v[i] = null;
       } else {
@@ -334,7 +417,22 @@ public final class FakeDataGenerator {
         return; // doublon de clé : ligne ignorée
       }
     }
-    rows.data.add(v);
+    for (int i = 0; i < n; i++) {
+      bind(rows.ps, i + 1, t.columns().get(i), v[i]);
+    }
+    rows.ps.addBatch();
+    if (++rows.pending == BATCH_SIZE) {
+      rows.ps.executeBatch();
+      rows.pending = 0;
+    }
+    rows.count++;
+    if (rows.keepFullIdx.length > 0) {
+      Object[] kept = new Object[rows.keepFullIdx.length];
+      for (int i = 0; i < kept.length; i++) {
+        kept[i] = v[rows.keepFullIdx[i]];
+      }
+      rows.data.add(kept);
+    }
   }
 
   private static boolean linkNullable(MetaTable t, MetaLink l) {
@@ -491,32 +589,6 @@ public final class FakeDataGenerator {
 
   // ---------------------------------------------------------------- JDBC
 
-  private void insert(Connection c, Rows rows) throws SQLException {
-    MetaTable t = rows.table;
-    if (rows.data.isEmpty()) {
-      return;
-    }
-    String sql = "INSERT INTO " + DemoSchemaWriter.q(t.name()) + " ("
-        + DemoSchemaWriter.cols(t.columns().stream().map(MetaColumn::name).toList()) + ") VALUES ("
-        + String.join(", ", java.util.Collections.nCopies(t.columns().size(), "?")) + ")";
-    try (PreparedStatement ps = c.prepareStatement(sql)) {
-      int pending = 0;
-      for (Object[] row : rows.data) {
-        for (int i = 0; i < row.length; i++) {
-          bind(ps, i + 1, t.columns().get(i), row[i]);
-        }
-        ps.addBatch();
-        if (++pending == BATCH_SIZE) {
-          ps.executeBatch();
-          pending = 0;
-        }
-      }
-      if (pending > 0) {
-        ps.executeBatch();
-      }
-    }
-  }
-
   private static void bind(PreparedStatement ps, int pos, MetaColumn c, Object v) throws SQLException {
     if (v == null) {
       ps.setObject(pos, null);
@@ -536,7 +608,7 @@ public final class FakeDataGenerator {
     Rows from = rowsByTable.get(l.fromTable());
     Rows to = rowsByTable.get(l.toTable());
     MetaTable t = from.table;
-    if (t.primaryKey().isEmpty() || from.data.isEmpty() || to.data.isEmpty()) {
+    if (t.primaryKey().isEmpty() || from.count == 0 || to.count == 0) {
       return;
     }
     boolean self = from == to;
@@ -545,29 +617,29 @@ public final class FakeDataGenerator {
         + " WHERE " + String.join(" AND ", t.primaryKey().stream().map(x -> DemoSchemaWriter.q(x) + " = ?").toList());
     try (PreparedStatement ps = c.prepareStatement(sql)) {
       int pending = 0;
-      for (int i = 0; i < from.data.size(); i++) {
+      for (int i = 0; i < from.count; i++) {
         if (rnd.nextDouble() >= CYCLE_UPDATE_RATE) {
           continue;
         }
         int j;
         if (self) {
-          if (to.data.size() < 2) {
+          if (to.count < 2) {
             continue;
           }
-          j = rnd.nextInt(to.data.size() - 1);
+          j = rnd.nextInt(to.count - 1);
           if (j >= i) {
             j++;
           }
         } else {
-          j = rnd.nextInt(to.data.size());
+          j = rnd.nextInt(to.count);
         }
         int pos = 1;
         for (int k = 0; k < l.fromColumns().size(); k++) {
           MetaColumn fc = column(t, l.fromColumns().get(k));
-          bind(ps, pos++, fc, to.data.get(j)[to.index.get(l.toColumns().get(k))]);
+          bind(ps, pos++, fc, to.data.get(j)[to.keepIndex.get(l.toColumns().get(k))]);
         }
         for (String p : t.primaryKey()) {
-          bind(ps, pos++, column(t, p), from.data.get(i)[from.index.get(p)]);
+          bind(ps, pos++, column(t, p), from.data.get(i)[from.keepIndex.get(p)]);
         }
         ps.addBatch();
         if (++pending == BATCH_SIZE) {

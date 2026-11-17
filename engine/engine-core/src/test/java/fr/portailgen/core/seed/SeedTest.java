@@ -171,4 +171,87 @@ class SeedTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("A").hasMessageContaining("B");
   }
+
+  static void exec(String... sqls) throws Exception {
+    try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+      for (String q : sqls) {
+        st.execute(q);
+      }
+    }
+  }
+
+  static MetaModel modelOf(String ddl) throws Exception {
+    Path f = Files.createTempFile(tmp, "ddl", ".sql");
+    Files.writeString(f, ddl);
+    return new Detector().detect(new OracleDdlReader().read(f), "demo").model();
+  }
+
+  @Test
+  void cascadeCompositionSurvivesRoundTrip() throws Exception {
+    MetaModel m = modelOf("""
+        CREATE TABLE DOC (ID_DOC NUMBER(10) PRIMARY KEY, LIB VARCHAR2(50));
+        CREATE TABLE LIGNE_DOC (ID_LIGNE NUMBER(10) PRIMARY KEY, ID_DOC NUMBER(10) NOT NULL,
+          CONSTRAINT FK_LD FOREIGN KEY (ID_DOC) REFERENCES DOC (ID_DOC) ON DELETE CASCADE);
+        CREATE TABLE PIECE (ID_PIECE NUMBER(10) PRIMARY KEY, ID_DOC NUMBER(10) NOT NULL,
+          CONSTRAINT FK_PC FOREIGN KEY (ID_DOC) REFERENCES DOC (ID_DOC));
+        """);
+    assertThat(m.links()).filteredOn(l -> l.fromTable().equals("LIGNE_DOC"))
+        .extracting(MetaLink::kind).containsExactly(LinkKind.COMPOSITION);
+    try {
+      assertThat(new DemoSchemaWriter().recreate(ds, m)).isEmpty();
+      new FakeDataGenerator().fill(ds, m, 20, 7L);
+      assertThat(count("SELECT count(*) FROM information_schema.referential_constraints rc"
+          + " JOIN information_schema.table_constraints tc ON tc.constraint_name = rc.constraint_name"
+          + " WHERE tc.table_name = 'LIGNE_DOC' AND rc.delete_rule = 'CASCADE'")).isEqualTo(1);
+      assertThat(count("SELECT count(*) FROM information_schema.referential_constraints rc"
+          + " JOIN information_schema.table_constraints tc ON tc.constraint_name = rc.constraint_name"
+          + " WHERE tc.table_name = 'PIECE' AND rc.delete_rule = 'NO ACTION'")).isEqualTo(1);
+      MetaModel back = new Detector().detect(new fr.portailgen.core.introspect.PostgresIntrospector()
+          .read(ds, "public"), "demo").model();
+      java.util.function.Function<MetaModel, java.util.Map<String, LinkKind>> kinds = x -> x.links().stream()
+          .filter(l -> l.fromTable().equals("LIGNE_DOC") || l.fromTable().equals("PIECE"))
+          .collect(java.util.stream.Collectors.toMap(MetaLink::id, MetaLink::kind));
+      assertThat(kinds.apply(back)).isEqualTo(kinds.apply(m)).hasSize(2);
+    } finally {
+      exec("DROP TABLE IF EXISTS \"LIGNE_DOC\", \"PIECE\", \"DOC\" CASCADE");
+    }
+  }
+
+  private static MetaColumn intCol(String n) {
+    return new MetaColumn(n, n, SqlType.INTEGER, "NUMBER", null, 10, 0, false, false);
+  }
+
+  @Test
+  void declaredFkWithReorderedTargetColumnsKeepsPairing() throws Exception {
+    MetaTable p = new MetaTable("T_P", "P", List.of(intCol("A"), intCol("B")), List.of("A", "B"), List.of());
+    MetaTable c = new MetaTable("T_C", "C", List.of(intCol("ID"), intCol("X"), intCol("Y")), List.of("ID"),
+        List.of());
+    MetaModel m = new MetaModel("x", List.of(p, c), List.of(
+        new MetaLink("T_C(Y,X)->T_P", "T_C", List.of("Y", "X"), "T_P", List.of("B", "A"), LinkKind.REFERENCE,
+            LinkSource.DECLARED_FK, 1.0)), "T_P");
+    try {
+      assertThat(new DemoSchemaWriter().recreate(ds, m)).isEmpty();
+      exec("INSERT INTO \"T_P\" VALUES (1, 2)", "INSERT INTO \"T_C\" VALUES (1, 1, 2)");
+      assertThatThrownBy(() -> exec("INSERT INTO \"T_C\" VALUES (2, 2, 1)"))
+          .hasMessageContaining("foreign key");
+    } finally {
+      exec("DROP TABLE IF EXISTS \"T_C\", \"T_P\" CASCADE");
+    }
+  }
+
+  @Test
+  void declaredFkToNonPrimaryKeyIsSkippedWithWarning() throws Exception {
+    MetaTable p = new MetaTable("T_P", "P", List.of(intCol("A"), intCol("B")), List.of("A"), List.of());
+    MetaTable c = new MetaTable("T_C", "C", List.of(intCol("ID"), intCol("X")), List.of("ID"), List.of());
+    MetaModel m = new MetaModel("x", List.of(p, c), List.of(
+        new MetaLink("T_C(X)->T_P", "T_C", List.of("X"), "T_P", List.of("B"), LinkKind.REFERENCE,
+            LinkSource.DECLARED_FK, 1.0)), "T_P");
+    try {
+      assertThat(new DemoSchemaWriter().recreate(ds, m)).singleElement().asString().contains("T_C(X)->T_P");
+      assertThat(count("SELECT count(*) FROM information_schema.table_constraints"
+          + " WHERE constraint_type = 'FOREIGN KEY' AND table_name = 'T_C'")).isZero();
+    } finally {
+      exec("DROP TABLE IF EXISTS \"T_C\", \"T_P\" CASCADE");
+    }
+  }
 }

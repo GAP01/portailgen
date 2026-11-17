@@ -1,5 +1,6 @@
 package fr.portailgen.core.seed;
 
+import fr.portailgen.core.model.LinkKind;
 import fr.portailgen.core.model.LinkSource;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
@@ -9,6 +10,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
@@ -19,7 +21,8 @@ import javax.sql.DataSource;
  */
 public final class DemoSchemaWriter {
 
-  public void recreate(DataSource ds, MetaModel model) {
+  /** @return avertissements (contraintes non créées) ; vide si tout est reproduit. */
+  public List<String> recreate(DataSource ds, MetaModel model) {
     List<String> statements = new ArrayList<>();
     for (MetaTable t : model.tables()) {
       statements.add("DROP TABLE IF EXISTS " + q(t.name()) + " CASCADE");
@@ -27,6 +30,7 @@ public final class DemoSchemaWriter {
     for (MetaTable t : model.tables()) {
       statements.add(createTable(t));
     }
+    List<String> warnings = new ArrayList<>();
     int n = 0;
     for (MetaLink l : model.links()) {
       // Les liens par convention (ou manuels) restent sans contrainte, comme dans la réalité.
@@ -35,14 +39,30 @@ public final class DemoSchemaWriter {
       }
       MetaTable to = model.table(l.toTable()).orElse(null);
       MetaTable from = model.table(l.fromTable()).orElse(null);
-      // PostgreSQL exige une cible unique : on ne crée la contrainte que vers la clé primaire.
-      if (from == null || to == null || !l.toColumns().equals(to.primaryKey())) {
+      if (from == null || to == null) {
+        continue;
+      }
+      // PostgreSQL exige une cible unique : la contrainte ne vise que la clé primaire, colonnes
+      // réordonnées si besoin (les paires de colonnes restent appariées).
+      List<String> fromCols = new ArrayList<>();
+      List<String> toCols = to.primaryKey();
+      boolean pkTarget = toCols.size() == l.toColumns().size() && !toCols.isEmpty()
+          && new HashSet<>(toCols).equals(new HashSet<>(l.toColumns()))
+          && l.fromColumns().size() == l.toColumns().size();
+      if (pkTarget) {
+        for (String pk : toCols) {
+          fromCols.add(l.fromColumns().get(l.toColumns().indexOf(pk)));
+        }
+      } else {
+        warnings.add("Clé étrangère " + l.id() + " : la cible " + l.toTable() + "(" + String.join(", ", l.toColumns())
+            + ") n'est pas sa clé primaire, contrainte non créée");
         continue;
       }
       String name = ("FK_" + (++n) + "_" + l.fromTable());
       statements.add("ALTER TABLE " + q(l.fromTable()) + " ADD CONSTRAINT "
           + q(name.length() > 63 ? name.substring(0, 63) : name) + " FOREIGN KEY ("
-          + cols(l.fromColumns()) + ") REFERENCES " + q(l.toTable()) + " (" + cols(l.toColumns()) + ")");
+          + cols(fromCols) + ") REFERENCES " + q(l.toTable()) + " (" + cols(toCols) + ")"
+          + (l.kind() == LinkKind.COMPOSITION ? " ON DELETE CASCADE" : ""));
     }
     for (MetaTable t : model.tables()) {
       if (t.label() != null) {
@@ -68,6 +88,7 @@ public final class DemoSchemaWriter {
     } catch (SQLException e) {
       throw new IllegalStateException("Création du schéma de démonstration impossible : " + e.getMessage(), e);
     }
+    return warnings;
   }
 
   private static String createTable(MetaTable t) {
