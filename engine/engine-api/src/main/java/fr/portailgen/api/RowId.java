@@ -20,10 +20,21 @@ public final class RowId {
       if (v == null) {
         throw new IllegalArgumentException("valeur de cle nulle");
       }
-      strings.add(v.toString());
+      strings.add(stringify(v));
     }
     byte[] json = MAPPER.writeValueAsString(strings).getBytes(StandardCharsets.UTF_8);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(json);
+  }
+
+  /** Chaine canonique d'une valeur de cle (dates et horodatages au format ISO). */
+  static String stringify(Object v) {
+    if (v instanceof java.sql.Timestamp ts) {
+      return ts.toLocalDateTime().toString();
+    }
+    if (v instanceof java.sql.Date d) {
+      return d.toLocalDate().toString();
+    }
+    return v.toString();
   }
 
   public static List<String> decode(String id) {

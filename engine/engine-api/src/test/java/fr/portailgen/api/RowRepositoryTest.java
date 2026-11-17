@@ -98,6 +98,69 @@ class RowRepositoryTest {
   }
 
   @Test
+  void specialCharactersInKeyRoundTrip() {
+    String key = "CTR/2024~01 %é";
+    jdbc.update("INSERT INTO \"CONTRAT\" (\"NUM_CTR\", \"ASSURE_R_PERSONNE\") VALUES (?, 1)", key);
+    jdbc.update("INSERT INTO \"VERSEMENT\" (\"ID_VERS\", \"NUM_CTR\") VALUES (900001, ?)", key);
+    try {
+      var row = repo.findById("CONTRAT", RowId.decode(RowId.encode(List.<Object>of(key))));
+      assertThat(row).isPresent();
+      assertThat(row.get()).containsEntry("NUM_CTR", key);
+      String linkId = "VERSEMENT(NUM_CTR)->CONTRAT";
+      assertThat(repo.countChildren("CONTRAT", List.of(key), linkId)).isEqualTo(1);
+      assertThat(repo.children("CONTRAT", List.of(key), linkId, 0, 20).items()).hasSize(1);
+    } finally {
+      jdbc.update("DELETE FROM \"VERSEMENT\" WHERE \"ID_VERS\" = 900001");
+      jdbc.update("DELETE FROM \"CONTRAT\" WHERE \"NUM_CTR\" = ?", key);
+    }
+  }
+
+  @Test
+  void timestampKeyRoundTrips() {
+    jdbc.execute("CREATE TABLE \"TS_T\" (\"K\" timestamp PRIMARY KEY, \"V\" varchar(10))");
+    try {
+      jdbc.update("INSERT INTO \"TS_T\" VALUES (timestamp '2024-01-01 10:00:00', 'x')");
+      var col = new fr.portailgen.core.model.MetaColumn("K", "K", fr.portailgen.core.model.SqlType.TIMESTAMP,
+          "timestamp", null, null, null, false, false);
+      var v = new fr.portailgen.core.model.MetaColumn("V", "V", fr.portailgen.core.model.SqlType.STRING,
+          "varchar", null, null, null, true, false);
+      var t = new fr.portailgen.core.model.MetaTable("TS_T", "T", List.of(col, v), List.of("K"), List.of());
+      var r = new RowRepository(jdbc, new MetaModel("x", List.of(t), List.of(), "TS_T"));
+      Object k = r.page("TS_T", 0, 10).items().get(0).get("K");
+      assertThat(r.findById("TS_T", RowId.decode(RowId.encode(List.of(k))))).isPresent();
+      assertThat(r.findById("TS_T", List.of("2024-01-01 10:00:00.0"))).isPresent();
+    } finally {
+      jdbc.execute("DROP TABLE \"TS_T\"");
+    }
+  }
+
+  @Test
+  void linkBetweenDifferentSqlTypesDoesNotRaiseSqlError() {
+    jdbc.execute("CREATE TABLE \"MX_P\" (\"ID\" bigint PRIMARY KEY)");
+    jdbc.execute("CREATE TABLE \"MX_C\" (\"ID\" bigint PRIMARY KEY, \"REF\" varchar(10))");
+    try {
+      jdbc.update("INSERT INTO \"MX_P\" VALUES (7)");
+      jdbc.update("INSERT INTO \"MX_C\" VALUES (1, '7'), (2, '8')");
+      var st = fr.portailgen.core.model.SqlType.STRING;
+      var in = fr.portailgen.core.model.SqlType.INTEGER;
+      var pId = new fr.portailgen.core.model.MetaColumn("ID", "ID", in, "bigint", null, null, null, false, false);
+      var cId = new fr.portailgen.core.model.MetaColumn("ID", "ID", in, "bigint", null, null, null, false, false);
+      var cRef = new fr.portailgen.core.model.MetaColumn("REF", "REF", st, "varchar", null, null, null, true, false);
+      var p = new fr.portailgen.core.model.MetaTable("MX_P", "P", List.of(pId), List.of("ID"), List.of());
+      var c = new fr.portailgen.core.model.MetaTable("MX_C", "C", List.of(cId, cRef), List.of("ID"), List.of());
+      var link = new fr.portailgen.core.model.MetaLink("MX_C(REF)->MX_P", "MX_C", List.of("REF"), "MX_P",
+          List.of("ID"), fr.portailgen.core.model.LinkKind.REFERENCE,
+          fr.portailgen.core.model.LinkSource.NAMING_CONVENTION, 0.9);
+      var r = new RowRepository(jdbc, new MetaModel("x", List.of(p, c), List.of(link), "MX_P"));
+      assertThat(r.countChildren("MX_P", List.of("7"), link.id())).isEqualTo(1);
+      assertThat(r.children("MX_P", List.of("7"), link.id(), 0, 20).items()).hasSize(1);
+    } finally {
+      jdbc.execute("DROP TABLE \"MX_C\"");
+      jdbc.execute("DROP TABLE \"MX_P\"");
+    }
+  }
+
+  @Test
   void personnePagination() {
     var p = repo.page("PERSONNE", 1, 20);
     assertThat(p.total()).isEqualTo(50);

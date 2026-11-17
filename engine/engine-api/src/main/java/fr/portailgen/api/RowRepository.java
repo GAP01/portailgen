@@ -39,7 +39,7 @@ public final class RowRepository {
         case INTEGER -> Long.valueOf(v.trim());
         case DECIMAL -> new BigDecimal(v.trim());
         case DATE -> LocalDate.parse(v.trim());
-        case TIMESTAMP -> LocalDateTime.parse(v.trim());
+        case TIMESTAMP -> LocalDateTime.parse(v.trim().replace(' ', 'T'));
         case BOOLEAN -> {
           String s = v.trim().toLowerCase();
           if (s.equals("true") || s.equals("false")) {
@@ -151,12 +151,24 @@ public final class RowRepository {
     return rows.get(0);
   }
 
+  /** Valeurs du parent converties vers le type des colonnes enfants ; null si impossible. */
+  private static List<Object> toChildParams(MetaTable child, MetaLink l, List<Object> raw) {
+    if (raw == null) {
+      return null;
+    }
+    List<String> strings = new ArrayList<>();
+    for (Object o : raw) {
+      strings.add(RowId.stringify(o));
+    }
+    return convertKey(child, l.fromColumns(), strings);
+  }
+
   public Page<Map<String, Object>> children(String parentTable, List<String> parentPk, String linkId, int page,
       int size) {
     MetaLink l = link(parentTable, linkId);
     checkPaging(page, size);
     MetaTable child = table(l.fromTable());
-    List<Object> vals = parentValues(table(parentTable), l, parentPk);
+    List<Object> vals = toChildParams(child, l, parentValues(table(parentTable), l, parentPk));
     if (vals == null) {
       return new Page<>(List.of(), page, size, 0);
     }
@@ -168,11 +180,12 @@ public final class RowRepository {
 
   public long countChildren(String parentTable, List<String> parentPk, String linkId) {
     MetaLink l = link(parentTable, linkId);
-    List<Object> vals = parentValues(table(parentTable), l, parentPk);
+    MetaTable child = table(l.fromTable());
+    List<Object> vals = toChildParams(child, l, parentValues(table(parentTable), l, parentPk));
     if (vals == null) {
       return 0;
     }
-    Long total = jdbc.queryForObject(sql.countChildren(table(l.fromTable()), l).sql(), Long.class, vals.toArray());
+    Long total = jdbc.queryForObject(sql.countChildren(child, l).sql(), Long.class, vals.toArray());
     return total == null ? 0 : total;
   }
 }

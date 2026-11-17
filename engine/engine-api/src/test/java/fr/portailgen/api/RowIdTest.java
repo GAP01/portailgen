@@ -16,6 +16,14 @@ class RowIdTest {
   }
 
   @Test
+  void temporalValuesAreEncodedAsIso() {
+    var ts = java.sql.Timestamp.valueOf("2024-01-01 10:00:00");
+    var d = java.sql.Date.valueOf("2024-02-03");
+    assertThat(RowId.decode(RowId.encode(List.<Object>of(ts, d))))
+        .containsExactly("2024-01-01T10:00", "2024-02-03");
+  }
+
+  @Test
   void malformedInputIsRejected() {
     assertThatThrownBy(() -> RowId.decode("!!!")).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> RowId.decode("YWJj")).isInstanceOf(IllegalArgumentException.class);
