@@ -1,0 +1,196 @@
+package fr.portailgen.core.detect;
+
+import fr.portailgen.core.model.LinkKind;
+import fr.portailgen.core.model.LinkSource;
+import fr.portailgen.core.model.MetaColumn;
+import fr.portailgen.core.model.MetaLink;
+import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaTable;
+import fr.portailgen.core.model.SqlType;
+import fr.portailgen.core.raw.RawColumn;
+import fr.portailgen.core.raw.RawForeignKey;
+import fr.portailgen.core.raw.RawSchema;
+import fr.portailgen.core.raw.RawTable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/** Transforme un {@link RawSchema} en {@link MetaModel}. */
+public final class Detector {
+
+  public AnalysisReport detect(RawSchema raw, String source) {
+    List<String> warnings = new ArrayList<>(raw.warnings());
+    Map<String, RawTable> byName = new HashMap<>();
+    Map<String, RawTable> byUpper = new HashMap<>();
+    for (RawTable t : raw.tables()) {
+      byName.put(t.name(), t);
+      byUpper.putIfAbsent(t.name().toUpperCase(Locale.ROOT), t);
+      if (t.primaryKey().isEmpty()) {
+        warnings.add("Table " + t.name() + " sans clé primaire : lignes non ouvrables");
+      }
+    }
+
+    List<MetaLink> links = new ArrayList<>();
+    Set<String> declaredCover = new HashSet<>();
+    Set<String> ids = new HashSet<>();
+
+    for (RawForeignKey fk : raw.foreignKeys()) {
+      RawTable from = byName.get(fk.fromTable());
+      RawTable to = byName.get(fk.toTable());
+      if (from == null || to == null) {
+        warnings.add("Clé étrangère " + fk.constraintName() + " : table inconnue ("
+            + (from == null ? fk.fromTable() : fk.toTable()) + "), lien ignoré");
+        continue;
+      }
+      List<String> toCols = fk.toColumns().isEmpty() ? to.primaryKey() : fk.toColumns();
+      if (toCols.isEmpty()) {
+        warnings.add("Clé étrangère " + fk.constraintName() + " : la table " + to.name()
+            + " n'a pas de clé primaire, lien ignoré");
+        continue;
+      }
+      LinkKind kind = fk.onDeleteCascade() || insidePk(from, fk.fromColumns())
+          ? LinkKind.COMPOSITION : LinkKind.REFERENCE;
+      String id = MetaLink.idOf(from.name(), fk.fromColumns(), to.name());
+      if (!ids.add(id)) {
+        continue;
+      }
+      links.add(new MetaLink(id, from.name(), List.copyOf(fk.fromColumns()), to.name(),
+          List.copyOf(toCols), kind, LinkSource.DECLARED_FK, 1.0));
+      declaredCover.add(from.name() + "|" + String.join(",", fk.fromColumns()));
+    }
+
+    for (RawTable t : raw.tables()) {
+      for (RawColumn c : t.columns()) {
+        if (declaredCover.contains(t.name() + "|" + c.name())) {
+          continue;
+        }
+        RawTable target = null;
+        for (String suffix : NamingConventionRule.candidateSuffixes(c.name())) {
+          target = byUpper.get(suffix);
+          if (target != null) {
+            break;
+          }
+        }
+        if (target == null) {
+          continue;
+        }
+        if (target.primaryKey().size() != 1) {
+          warnings.add("Colonne " + t.name() + "." + c.name() + " : la table cible " + target.name()
+              + " n'a pas de clé primaire à une seule colonne, lien par convention ignoré");
+          continue;
+        }
+        List<String> fromCols = List.of(c.name());
+        String id = MetaLink.idOf(t.name(), fromCols, target.name());
+        if (!ids.add(id)) {
+          continue;
+        }
+        LinkKind kind = insidePk(t, fromCols) ? LinkKind.COMPOSITION : LinkKind.REFERENCE;
+        links.add(new MetaLink(id, t.name(), fromCols, target.name(), List.copyOf(target.primaryKey()),
+            kind, LinkSource.NAMING_CONVENTION, 0.8));
+      }
+    }
+
+    Map<String, Set<String>> linkColumns = new HashMap<>();
+    for (MetaLink l : links) {
+      linkColumns.computeIfAbsent(l.fromTable(), k -> new HashSet<>()).addAll(l.fromColumns());
+    }
+
+    List<MetaTable> tables = new ArrayList<>();
+    for (RawTable t : raw.tables()) {
+      tables.add(toMeta(t, linkColumns.getOrDefault(t.name(), Set.of())));
+    }
+
+    MetaModel model = new MetaModel(source, tables, links, central(raw.tables(), links));
+    return new AnalysisReport(model, warnings);
+  }
+
+  private static boolean insidePk(RawTable t, List<String> cols) {
+    if (cols.isEmpty()) {
+      return false;
+    }
+    for (String name : cols) {
+      RawColumn c = t.columns().stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
+      if (c == null || c.nullable() || !t.primaryKey().contains(name)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static String central(List<RawTable> tables, List<MetaLink> links) {
+    Map<String, Set<String>> incoming = new TreeMap<>();
+    for (RawTable t : tables) {
+      incoming.put(t.name(), new HashSet<>());
+    }
+    for (MetaLink l : links) {
+      if (!l.fromTable().equals(l.toTable())) {
+        incoming.get(l.toTable()).add(l.id());
+      }
+    }
+    String best = null;
+    int bestCount = -1;
+    for (Map.Entry<String, Set<String>> e : incoming.entrySet()) { // ordre alphabétique
+      if (e.getValue().size() > bestCount) {
+        best = e.getKey();
+        bestCount = e.getValue().size();
+      }
+    }
+    return best;
+  }
+
+  private static MetaTable toMeta(RawTable t, Set<String> linkCols) {
+    List<MetaColumn> cols = new ArrayList<>();
+    for (RawColumn c : t.columns()) {
+      cols.add(new MetaColumn(c.name(), label(c.comment(), c.name()), mapType(c), c.nativeType(),
+          c.length(), c.precision(), c.scale(), c.nullable(), false));
+    }
+    List<String> display = new ArrayList<>();
+    for (MetaColumn c : cols) {
+      if (display.size() < 2 && c.type() == SqlType.STRING && !t.primaryKey().contains(c.name())
+          && !linkCols.contains(c.name())) {
+        display.add(c.name());
+      }
+    }
+    if (display.isEmpty()) {
+      display.addAll(t.primaryKey());
+    }
+    return new MetaTable(t.name(), label(t.comment(), t.name()), cols, List.copyOf(t.primaryKey()),
+        List.copyOf(display));
+  }
+
+  private static String label(String comment, String name) {
+    if (comment != null && !comment.isBlank()) {
+      return comment.trim();
+    }
+    return Humanizer.humanize(name);
+  }
+
+  static SqlType mapType(RawColumn c) {
+    String n = c.nativeType() == null ? "" : c.nativeType().toUpperCase(Locale.ROOT).trim();
+    int paren = n.indexOf('(');
+    String base = (paren >= 0 ? n.substring(0, paren) : n).trim();
+    switch (base) {
+      case "VARCHAR2", "NVARCHAR2", "CHAR", "NCHAR", "VARCHAR":
+        return SqlType.STRING;
+      case "CLOB", "NCLOB", "TEXT":
+        return SqlType.TEXT;
+      case "INTEGER", "BIGINT", "INT", "SMALLINT":
+        return SqlType.INTEGER;
+      case "NUMBER":
+        return c.scale() != null && c.scale() == 0 ? SqlType.INTEGER : SqlType.DECIMAL;
+      case "NUMERIC", "DECIMAL", "FLOAT":
+        return SqlType.DECIMAL;
+      case "DATE":
+        return SqlType.DATE;
+      case "BOOLEAN":
+        return SqlType.BOOLEAN;
+      default:
+        return base.startsWith("TIMESTAMP") ? SqlType.TIMESTAMP : SqlType.OTHER;
+    }
+  }
+}
