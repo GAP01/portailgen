@@ -12,7 +12,14 @@ import java.util.regex.Pattern;
  */
 final class DdlStatementSplitter {
 
-  private static final Pattern SQLPLUS = Pattern.compile("(?i)^(PROMPT|SET|SPOOL|REM|REMARK)(\\s.*)?$");
+  private static final Pattern SQLPLUS =
+      Pattern.compile(
+          "(?i)^(?:(?:PROMPT|SET|SPOOL|REM|REMARK|WHENEVER|DEFINE|UNDEFINE|EXIT|QUIT|CONNECT|CONN|ACCEPT)(?:\\s.*)?|@.*)$");
+
+  /** Blocs PL/SQL : les ; internes ne terminent pas l'instruction, seul le / le fait. */
+  private static final Pattern PLSQL =
+      Pattern.compile(
+          "(?is)^(?:DECLARE\\b|BEGIN\\b|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:(?:NON)?EDITIONABLE\\s+)?(?:TRIGGER|PROCEDURE|FUNCTION|PACKAGE|TYPE)\\b).*");
 
   private DdlStatementSplitter() {}
 
@@ -68,6 +75,11 @@ final class DdlStatementSplitter {
         buf.append(script, i, end);
         i = end;
       } else if (c == ';') {
+        if (PLSQL.matcher(buf.toString().stripLeading()).matches()) {
+          buf.append(c);
+          i++;
+          continue;
+        }
         flush(buf, out);
         i++;
       } else {

@@ -62,6 +62,61 @@ class OracleDdlReaderTest {
   }
 
   @Test
+  void advancedExportLosesNoTable() throws Exception {
+    RawSchema s = new OracleDdlReader().read(fixture("ddl/oracle_export_advanced.sql"));
+    assertThat(s.tables()).extracting(RawTable::name).containsExactlyInAnyOrder("DOSSIER", "ECRITURE", "APRES_TRIGGER");
+    assertThat(table(s, "DOSSIER").schema()).isEqualTo("HISTO");
+    assertThat(table(s, "DOSSIER").columns()).extracting(RawColumn::name)
+        .containsExactly("ID", "REF", "STATUT", "DT_CREATION", "HORODATAGE", "MONTANT", "MONTANT_X2", "DOC");
+    assertThat(table(s, "DOSSIER").primaryKey()).containsExactly("ID");
+    assertThat(column(s, "DOSSIER", "STATUT").comment()).isEqualTo("Statut du dossier (A = actif)");
+    assertThat(column(s, "DOSSIER", "STATUT").nullable()).isFalse();
+    assertThat(column(s, "DOSSIER", "REF").length()).isEqualTo(16);
+    assertThat(column(s, "DOSSIER", "HORODATAGE").nativeType()).startsWith("TIMESTAMP");
+    assertThat(column(s, "DOSSIER", "DOC").nativeType()).isEqualTo("CLOB");
+    assertThat(column(s, "DOSSIER", "MONTANT")).extracting(RawColumn::precision, RawColumn::scale).containsExactly(null, 0);
+    assertThat(table(s, "ECRITURE").columns()).extracting(RawColumn::name)
+        .containsExactly("NUM_ECR", "ID_DOSSIER", "DT_ECR", "STATUT");
+    assertThat(table(s, "ECRITURE").primaryKey()).containsExactly("NUM_ECR", "DT_ECR");
+    assertThat(table(s, "APRES_TRIGGER").primaryKey()).containsExactly("ID");
+    assertThat(s.foreignKeys()).singleElement().satisfies(fk -> {
+      assertThat(fk.constraintName()).isEqualTo("FK_ECR_DOSSIER");
+      assertThat(fk.fromTable()).isEqualTo("ECRITURE");
+      assertThat(fk.toTable()).isEqualTo("DOSSIER");
+      assertThat(fk.toColumns()).containsExactly("ID");
+    });
+    assertThat(s.warnings()).noneMatch(w -> w.contains("illisible"));
+  }
+
+  @Test
+  void sqlPlusCommandsWithoutSemicolonAreNotGluedToNextStatement() throws Exception {
+    Path f = tmp.resolve("a.sql");
+    Files.writeString(f, """
+        WHENEVER SQLERROR EXIT FAILURE
+        DEFINE x = y
+        CREATE TABLE A (ID NUMBER(1));
+        UNDEFINE x
+        CONNECT u/p@db
+        @autre.sql
+        CREATE TABLE B (ID NUMBER(1));
+        EXIT
+        """);
+    RawSchema s = new OracleDdlReader().read(f);
+    assertThat(s.tables()).extracting(RawTable::name).containsExactly("A", "B");
+    assertThat(s.warnings()).isEmpty();
+  }
+
+  @Test
+  void numberStarScale() throws Exception {
+    Path f = tmp.resolve("a.sql");
+    Files.writeString(f, "CREATE TABLE A (N NUMBER(*,0), M NUMBER(*), K NUMBER(38,*));");
+    RawSchema s = new OracleDdlReader().read(f);
+    assertThat(column(s, "A", "N")).extracting(RawColumn::precision, RawColumn::scale).containsExactly(null, 0);
+    assertThat(column(s, "A", "M")).extracting(RawColumn::precision, RawColumn::scale).containsExactly(null, null);
+    assertThat(column(s, "A", "K")).extracting(RawColumn::precision, RawColumn::scale).containsExactly(38, null);
+  }
+
+  @Test
   void inlineConstraintsAreRead() throws Exception {
     Path f = tmp.resolve("a.sql");
     Files.writeString(f, """
@@ -97,7 +152,7 @@ class OracleDdlReaderTest {
   @Test
   void unparsableTableIsWarningNotCrash() throws Exception {
     Path f = tmp.resolve("a.sql");
-    Files.writeString(f, "CREATE TABLE CASSEE (ID NUMBER(5) ??? !!! garbage ,, );\nCREATE TABLE OK (ID NUMBER(5));\n");
+    Files.writeString(f, "CREATE TABLE CASSEE ID NUMBER(5) ??? !!! garbage ,, ;\nCREATE TABLE OK (ID NUMBER(5));\n");
     RawSchema s = new OracleDdlReader().read(f);
     assertThat(s.tables()).extracting(RawTable::name).containsExactly("OK");
     assertThat(s.warnings()).singleElement().satisfies(w -> assertThat(w).contains("CASSEE"));

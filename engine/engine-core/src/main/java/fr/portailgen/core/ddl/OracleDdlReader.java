@@ -53,6 +53,19 @@ public final class OracleDdlReader {
       Pattern.compile("(?i)\\b(?:ENABLE|DISABLE|VALIDATE|NOVALIDATE|RELY|NORELY)\\b");
   private static final Pattern QUOTED_OR_PLAIN = Pattern.compile("\"[^\"]*\"|'(?:[^']|'')*'|[^\"']+");
   private static final Pattern TYPE = Pattern.compile("(?s)^\\s*([A-Za-z][\\w ]*?)\\s*(?:\\((.*)\\))?\\s*$");
+  /** Valeur de remplacement de « * » pour que JSQLParser accepte NUMBER(*,0). */
+  private static final int STAR = 99999;
+
+  private static final Pattern COL_ITEM = Pattern.compile("(?s)^(" + ID + ")\\s*(.*)$");
+  private static final Pattern COL_TYPE =
+      Pattern.compile(
+          "(?is)^([A-Za-z][\\w$]*(?:\\s*\\([^()]*\\))?(?:\\s+WITH(?:\\s+LOCAL)?\\s+TIME\\s+ZONE)?)(?:\\s|$).*");
+  private static final Pattern NOT_NULL = Pattern.compile("(?i)\\bNOT\\s+NULL\\b");
+  private static final Pattern PK_INLINE = Pattern.compile("(?i)\\bPRIMARY\\s+KEY\\b");
+  private static final Pattern REF_INLINE =
+      Pattern.compile("(?is)\\bREFERENCES\\s+" + QNAME + "\\s*(?:\\([^)]*\\))?(?:\\s+ON\\s+DELETE\\s+CASCADE)?");
+  private static final Pattern DROPPED_CONSTRAINT =
+      Pattern.compile("(?is)^(?:CHECK|UNIQUE)\\b.*|^CONSTRAINT\\s+" + ID + "\\s+(?:CHECK|UNIQUE)\\b.*");
   private static final Pattern CHAR_TYPES = Pattern.compile("(?i)N?VAR(?:CHAR2?)|N?CHAR|RAW|UROWID");
 
   /** Lit un fichier .sql, ou tous les *.sql d'un répertoire triés par nom. */
@@ -203,7 +216,11 @@ public final class OracleDdlReader {
       String body = st;
       String stripped = stripAfterColumnList(st);
       String cleaned = stripConstraintNoise(stripped);
-      for (String candidate : new String[] {body, stripped, cleaned}) {
+      String rebuilt = rebuildSanitized(cleaned);
+      for (String candidate : new String[] {body, stripped, cleaned, rebuilt}) {
+        if (candidate == null) {
+          continue;
+        }
         try {
           Statement s = CCJSqlParserUtil.parse(candidate);
           if (s instanceof CreateTable ct) {
@@ -323,16 +340,20 @@ public final class OracleDdlReader {
       String args = null;
       if (m.matches()) {
         type = m.group(1).strip().toUpperCase(Locale.ROOT);
+        if (type.equals("RAW_")) {
+          type = "RAW";
+        }
         args = m.group(2);
       }
       Integer length = null;
       Integer precision = null;
       Integer scale = null;
       if (args != null) {
-        Matcher nums = Pattern.compile("\\d+").matcher(args);
-        List<Integer> n = new ArrayList<>();
-        while (nums.find()) {
-          n.add(Integer.parseInt(nums.group()));
+        List<Integer> n = new ArrayList<>(); // null = « * » (non précisé)
+        for (String tok : args.split(",")) {
+          Matcher d = Pattern.compile("^(\\d+)").matcher(tok.strip());
+          Integer v = d.find() ? Integer.valueOf(d.group(1)) : null;
+          n.add(v != null && v == STAR ? null : v);
         }
         if (CHAR_TYPES.matcher(type).matches()) {
           length = n.isEmpty() ? null : n.get(0);
@@ -465,6 +486,114 @@ public final class OracleDdlReader {
       }
     }
     return st;
+  }
+
+  /** Positions {ouvrante, fermante} de la liste de colonnes, ou null. */
+  static int[] listBounds(String st) {
+    int open = -1;
+    int depth = 0;
+    int n = st.length();
+    for (int i = 0; i < n; i++) {
+      char c = st.charAt(i);
+      if (c == '"' || c == '\'') {
+        int j = i + 1;
+        while (j < n && st.charAt(j) != c) {
+          j++;
+        }
+        i = j;
+      } else if (c == '(') {
+        if (depth == 0 && open < 0) {
+          open = i;
+        }
+        depth++;
+      } else if (c == ')') {
+        depth--;
+        if (depth == 0 && open >= 0) {
+          return new int[] {open, i};
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Découpe sur les virgules de premier niveau, hors chaînes et identifiants quotés. */
+  static List<String> topLevelItems(String list) {
+    List<String> items = new ArrayList<>();
+    int depth = 0;
+    int start = 0;
+    int n = list.length();
+    for (int i = 0; i < n; i++) {
+      char c = list.charAt(i);
+      if (c == '"' || c == '\'') {
+        int j = i + 1;
+        while (j < n && list.charAt(j) != c) {
+          j++;
+        }
+        i = j;
+      } else if (c == '(') {
+        depth++;
+      } else if (c == ')') {
+        depth--;
+      } else if (c == ',' && depth == 0) {
+        items.add(list.substring(start, i));
+        start = i + 1;
+      }
+    }
+    items.add(list.substring(start));
+    return items;
+  }
+
+  /**
+   * Dernier recours : reconstruit un CREATE TABLE minimal. Pour chaque colonne on ne garde que nom,
+   * type, NOT NULL, PRIMARY KEY et REFERENCES en ligne (CHECK, DEFAULT, IDENTITY, colonnes
+   * virtuelles... sont abandonnés) ; les contraintes CHECK/UNIQUE sont retirées.
+   */
+  static String rebuildSanitized(String st) {
+    int[] b = listBounds(st);
+    if (b == null) {
+      return null;
+    }
+    List<String> kept = new ArrayList<>();
+    for (String raw : topLevelItems(st.substring(b[0] + 1, b[1]))) {
+      String item = raw.strip();
+      if (item.isEmpty() || DROPPED_CONSTRAINT.matcher(item).matches()) {
+        continue;
+      }
+      String up = item.toUpperCase(Locale.ROOT);
+      if (up.startsWith("CONSTRAINT") || up.startsWith("PRIMARY") || up.startsWith("FOREIGN")) {
+        kept.add(item);
+        continue;
+      }
+      Matcher cm = COL_ITEM.matcher(item);
+      if (!cm.matches()) {
+        continue;
+      }
+      String rest = cm.group(2).strip();
+      String type = "VIRTUAL"; // colonne virtuelle sans type déclaré
+      Matcher tm = COL_TYPE.matcher(rest + " ");
+      if (!rest.regionMatches(true, 0, "AS ", 0, 3)
+          && !rest.regionMatches(true, 0, "GENERATED", 0, 9)
+          && tm.matches()) {
+        type = tm.group(1).replace("*", String.valueOf(STAR));
+        if (type.regionMatches(true, 0, "RAW", 0, 3)) {
+          type = "RAW_" + type.substring(3); // RAW est un mot réservé pour JSQLParser
+        }
+        rest = rest.substring(tm.group(1).length());
+      }
+      StringBuilder col = new StringBuilder(cm.group(1)).append(' ').append(type);
+      if (NOT_NULL.matcher(rest).find()) {
+        col.append(" NOT NULL");
+      }
+      if (PK_INLINE.matcher(rest).find()) {
+        col.append(" PRIMARY KEY");
+      }
+      Matcher rm = REF_INLINE.matcher(rest);
+      if (rm.find()) {
+        col.append(' ').append(rm.group());
+      }
+      kept.add(col.toString());
+    }
+    return st.substring(0, b[0] + 1) + String.join(", ", kept) + ")";
   }
 
   /** Retire les bruits Oracle propres aux contraintes (USING INDEX ..., ENABLE, ...). */
