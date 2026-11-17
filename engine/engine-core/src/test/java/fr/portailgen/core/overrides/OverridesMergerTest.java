@@ -59,7 +59,9 @@ class OverridesMergerTest {
   void unknownKeyFailsInsteadOfBeingDropped(@TempDir Path dir) throws Exception {
     Path f = dir.resolve("o.json");
     Files.writeString(f, "{\"centralTabel\": \"PERSONNE\"}");
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> Overrides.read(f)).isNotNull();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> Overrides.read(f))
+        .isInstanceOf(tools.jackson.databind.exc.UnrecognizedPropertyException.class)
+        .hasMessageContaining("centralTabel");
   }
 
   @Test

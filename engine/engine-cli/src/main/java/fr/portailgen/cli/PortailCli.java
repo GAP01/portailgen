@@ -13,8 +13,12 @@ import picocli.CommandLine.Command;
 public final class PortailCli {
 
   public static void main(String[] args) {
-    System.exit(execute(args, new PrintStream(System.out, true, StandardCharsets.UTF_8),
-        new PrintStream(System.err, true, StandardCharsets.UTF_8)));
+    // Console interactive : flux par défaut du JVM (page de code de la console). Sortie redirigée : UTF-8.
+    PrintStream out = System.console() == null
+        ? new PrintStream(System.out, true, StandardCharsets.UTF_8) : System.out;
+    PrintStream err = System.console() == null
+        ? new PrintStream(System.err, true, StandardCharsets.UTF_8) : System.err;
+    System.exit(execute(args, out, err));
   }
 
   /** Exécute la commande ; 0 succès, 2 erreur d'entrée, 1 erreur inattendue. */
