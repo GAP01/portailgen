@@ -167,4 +167,13 @@ class RowRepositoryTest {
     assertThat(p.items()).hasSize(20);
     assertThat(repo.page("PERSONNE", 2, 20).items()).hasSize(10);
   }
+
+  @Test
+  void tableWithNoSelectableColumnIsEmptyPageNotError() {
+    var h = new fr.portailgen.core.model.MetaColumn("X", "X", fr.portailgen.core.model.SqlType.STRING, "text",
+        null, null, null, true, true);
+    var t = new fr.portailgen.core.model.MetaTable("JOURNAL_EDITION", "J", List.of(h), List.of(), List.of());
+    var r = new RowRepository(jdbc, new MetaModel("x", List.of(t), List.of(), "JOURNAL_EDITION"));
+    assertThat(r.page("JOURNAL_EDITION", 0, 20).items()).isEmpty();
+  }
 }

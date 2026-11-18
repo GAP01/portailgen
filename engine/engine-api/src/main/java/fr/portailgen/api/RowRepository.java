@@ -21,11 +21,17 @@ public final class RowRepository {
 
   private final JdbcTemplate jdbc;
   private final MetaModel model;
-  private final SqlBuilder sql = new SqlBuilder();
+  private final SqlBuilder sql;
 
   public RowRepository(JdbcTemplate jdbc, MetaModel model) {
+    this(jdbc, model, null);
+  }
+
+  /** schema : schéma PostgreSQL qualifiant les tables (null = schéma par défaut de la connexion). */
+  public RowRepository(JdbcTemplate jdbc, MetaModel model, String schema) {
     this.jdbc = jdbc;
     this.model = model;
+    this.sql = new SqlBuilder(model, schema);
   }
 
   private MetaTable table(String name) {
@@ -72,12 +78,9 @@ public final class RowRepository {
     return out;
   }
 
-  private static Map<String, Object> mapRow(MetaTable t, ResultSet rs) throws SQLException {
+  private Map<String, Object> mapRow(MetaTable t, ResultSet rs) throws SQLException {
     Map<String, Object> row = new LinkedHashMap<>();
-    for (MetaColumn c : t.columns()) {
-      if (c.hidden() && !t.primaryKey().contains(c.name())) {
-        continue;
-      }
+    for (MetaColumn c : sql.selectedColumns(t)) {
       row.put(c.name(), rs.getObject(c.name()));
     }
     return row;
@@ -112,6 +115,9 @@ public final class RowRepository {
   public Page<Map<String, Object>> page(String tableName, int page, int size) {
     MetaTable t = table(tableName);
     checkPaging(page, size);
+    if (sql.selectedColumns(t).isEmpty()) {
+      return new Page<>(List.of(), page, size, 0);
+    }
     Long total = jdbc.queryForObject(sql.countAll(t).sql(), Long.class);
     var items = jdbc.query(sql.selectPage(t, page, size).sql(), (rs, i) -> mapRow(t, rs),
         withPaging(List.of(), page, size));
@@ -168,6 +174,9 @@ public final class RowRepository {
     MetaLink l = link(parentTable, linkId);
     checkPaging(page, size);
     MetaTable child = table(l.fromTable());
+    if (sql.selectedColumns(child).isEmpty()) {
+      return new Page<>(List.of(), page, size, 0);
+    }
     List<Object> vals = toChildParams(child, l, parentValues(table(parentTable), l, parentPk));
     if (vals == null) {
       return new Page<>(List.of(), page, size, 0);

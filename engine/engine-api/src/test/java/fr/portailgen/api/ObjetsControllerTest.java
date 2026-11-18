@@ -208,4 +208,60 @@ class ObjetsControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items[0].id").value(org.hamcrest.Matchers.nullValue()));
   }
+
+  @Test
+  void blankDisplayFallsBackToLabelAndKey() throws Exception {
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\") VALUES (777001)");
+    try {
+      String id = RowId.encode(List.of(777001L));
+      mvc.perform(get("/api/v1/objets/PERSONNE/{id}", id))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.display").value("Personne 777001"));
+      String list = mvc.perform(get("/api/v1/objets/PERSONNE?size=100")).andReturn().getResponse()
+          .getContentAsString();
+      assertThat(list).contains("\"display\":\"Personne 777001\"").doesNotContain("\"display\":\"\"");
+    } finally {
+      jdbc.update("DELETE FROM \"PERSONNE\" WHERE \"ID_PERSONNE\" = 777001");
+    }
+  }
+
+  @Test
+  void hiddenForeignKeyStillNavigates() throws Exception {
+    String ctr = jdbc.queryForObject("SELECT \"NUM_CTR\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" <> 'ORPH/~% é' LIMIT 1",
+        String.class);
+    Long pers = jdbc.queryForObject("SELECT \"ASSURE_R_PERSONNE\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" = ?",
+        Long.class, ctr);
+    MetaModel m = MetaModelJson.read(modelFile);
+    var tables = m.tables().stream().map(t -> !t.name().equals("CONTRAT") ? t
+        : new fr.portailgen.core.model.MetaTable(t.name(), t.label(), t.columns().stream()
+            .map(c -> !c.name().equals("ASSURE_R_PERSONNE") ? c : new fr.portailgen.core.model.MetaColumn(
+                c.name(), c.label(), c.type(), c.nativeType(), c.length(), c.precision(), c.scale(),
+                c.nullable(), true)).toList(), t.primaryKey(), t.displayColumns())).toList();
+    MetaModel hidden = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var ctl = new ObjetsController(hidden, new RowRepository(jdbc, hidden));
+    var fiche = ctl.fiche("CONTRAT", RowId.encode(List.of(ctr)));
+    assertThat(fiche.fields()).extracting(f -> f.name()).doesNotContain("ASSURE_R_PERSONNE");
+    var rel = ctl.relations("CONTRAT", RowId.encode(List.of(ctr))).stream()
+        .filter(r -> r.direction().equals("PARENT") && r.table().equals("PERSONNE")).findFirst().orElseThrow();
+    assertThat(rel.count()).isEqualTo(1);
+    assertThat(rel.id()).isEqualTo(RowId.encode(List.of(pers)));
+  }
+
+  @Test
+  void parentRelationCarriesTargetIdOrNull() throws Exception {
+    String orph = RowId.encode(List.of("ORPH/~% é"));
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}/relations", orph))
+        .andExpect(jsonPath("$[?(@.direction=='PARENT' && @.table=='PERSONNE')].id")
+            .value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+  }
+
+  @Test
+  void selfLinkRelationsAreDisambiguated() throws Exception {
+    Long pers = jdbc.queryForObject("SELECT \"ID_PERSONNE\" FROM \"PERSONNE\" LIMIT 1", Long.class);
+    String body = mvc.perform(get("/api/v1/objets/PERSONNE/{id}/relations", RowId.encode(List.of(pers))))
+        .andReturn().getResponse().getContentAsString();
+    assertThat(body).contains("\"label\":\"Personne (Conjoint ou partenaire)\"");
+    // les autres relations gardent le libellé simple
+    assertThat(body).contains("\"label\":\"Contrat\"").doesNotContain("\"label\":\"Contrat (");
+  }
 }

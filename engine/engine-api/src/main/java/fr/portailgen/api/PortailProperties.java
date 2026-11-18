@@ -7,6 +7,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class PortailProperties {
 
   private String metamodel;
+  private String schema;
+
+  /** Schéma PostgreSQL optionnel qualifiant les tables (sinon : schéma par défaut de la connexion). */
+  public String getSchema() {
+    return schema;
+  }
+
+  public void setSchema(String schema) {
+    this.schema = schema;
+  }
 
   public String getMetamodel() {
     return metamodel;

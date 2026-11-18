@@ -93,7 +93,19 @@ public class ObjetsController {
         parts.add(v.toString());
       }
     }
-    return String.join(" ", parts);
+    String joined = String.join(" ", parts);
+    if (!joined.isBlank()) {
+      return joined;
+    }
+    // Aucune valeur d'affichage : libellé de l'objet + clé, pour que la ligne reste visible et cliquable.
+    List<String> key = new ArrayList<>();
+    for (String c : t.primaryKey()) {
+      Object v = json(row.get(c));
+      if (v != null) {
+        key.add(v.toString());
+      }
+    }
+    return key.isEmpty() ? t.label() + " (sans clé)" : t.label() + " " + String.join(" ", key);
   }
 
   private static String idOf(MetaTable t, Map<String, Object> row) {
@@ -181,34 +193,68 @@ public class ObjetsController {
     Map<String, Object> row = load(t, id);
     List<String> pk = decode(id);
     List<Relation> parents = new ArrayList<>();
+    List<MetaLink> parentLinks = new ArrayList<>();
     for (MetaLink l : model.linksFrom(t.name())) {
       MetaTable target = model.table(l.toTable()).orElse(null);
       if (target == null) {
         continue;
       }
       long count = 0;
+      String targetId = null;
       LinkRef ref = linkTarget(l, row);
       if (ref != null && repo.findById(l.toTable(), RowId.decode(ref.id())).isPresent()) {
         count = 1;
+        targetId = ref.id();
       }
-      parents.add(new Relation(l.id(), "PARENT", target.name(), target.label(), l.kind().name(), count));
+      parentLinks.add(l);
+      parents.add(new Relation(l.id(), "PARENT", target.name(), target.label(), l.kind().name(), count,
+          targetId));
     }
     List<Relation> children = new ArrayList<>();
+    List<MetaLink> childLinks = new ArrayList<>();
     Set<String> seen = new HashSet<>();
     for (MetaLink l : model.linksTo(t.name())) {
       MetaTable child = model.table(l.fromTable()).orElse(null);
       if (child == null || !seen.add(l.id())) {
         continue;
       }
+      childLinks.add(l);
       children.add(new Relation(l.id(), "CHILDREN", child.name(), child.label(), l.kind().name(),
-          repo.countChildren(t.name(), pk, l.id())));
+          repo.countChildren(t.name(), pk, l.id()), null));
     }
+    parents = disambiguate(parents, parentLinks);
+    children = disambiguate(children, childLinks);
     Comparator<Relation> byLabel = Comparator.comparing(Relation::label, String.CASE_INSENSITIVE_ORDER);
     parents.sort(byLabel);
     children.sort(byLabel);
     List<Relation> all = new ArrayList<>(parents);
     all.addAll(children);
     return all;
+  }
+
+  /**
+   * Même objet présent plusieurs fois dans un sens, ou lien vers soi-même : le libellé précise la colonne du
+   * lien, « Personne (Conjoint ou partenaire) ».
+   */
+  private List<Relation> disambiguate(List<Relation> relations, List<MetaLink> links) {
+    Map<String, Integer> perTable = new HashMap<>();
+    for (Relation r : relations) {
+      perTable.merge(r.table(), 1, Integer::sum);
+    }
+    List<Relation> out = new ArrayList<>();
+    for (int i = 0; i < relations.size(); i++) {
+      Relation r = relations.get(i);
+      MetaLink l = links.get(i);
+      if (perTable.get(r.table()) > 1 || l.fromTable().equals(l.toTable())) {
+        String col = l.fromColumns().get(0);
+        String colLabel = model.table(l.fromTable()).flatMap(ft -> ft.columns().stream()
+            .filter(c -> c.name().equals(col)).findFirst()).map(MetaColumn::label).orElse(col);
+        r = new Relation(r.linkId(), r.direction(), r.table(), r.label() + " (" + colLabel + ")", r.kind(),
+            r.count(), r.id());
+      }
+      out.add(r);
+    }
+    return out;
   }
 
   @GetMapping("/{table}/{id}/relations/{linkId}")

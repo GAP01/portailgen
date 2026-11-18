@@ -20,8 +20,8 @@ public class PortailAutoConfiguration {
   }
 
   @Bean
-  RowRepository portailRowRepository(JdbcTemplate jdbc, MetaModel model) {
-    return new RowRepository(jdbc, model);
+  RowRepository portailRowRepository(JdbcTemplate jdbc, MetaModel model, PortailProperties props) {
+    return new RowRepository(jdbc, model, props.getSchema());
   }
 
   @Bean

@@ -58,4 +58,33 @@ class SqlBuilderTest {
     assertThat(c.sql()).isEqualTo("SELECT COUNT(*) FROM \"CONTRAT\" WHERE \"ASSURE_R_PERSONNE\" = ?");
     assertThat(c.paramColumns()).containsExactly("ASSURE_R_PERSONNE");
   }
+
+  @Test
+  void schemaQualifiesEveryTableReference() {
+    var b = new SqlBuilder(null, "hist");
+    assertThat(b.selectById(contrat).sql()).contains("FROM \"hist\".\"CONTRAT\" WHERE");
+    assertThat(b.selectPage(contrat, 0, 20).sql()).contains("FROM \"hist\".\"CONTRAT\" ORDER");
+    assertThat(b.countAll(contrat).sql()).isEqualTo("SELECT COUNT(*) FROM \"hist\".\"CONTRAT\"");
+    assertThat(new SqlBuilder(null, "a\"b").countAll(contrat).sql()).contains("\"a\"\"b\".\"CONTRAT\"");
+    assertThat(new SqlBuilder().countAll(contrat).sql()).isEqualTo("SELECT COUNT(*) FROM \"CONTRAT\"");
+  }
+
+  @Test
+  void hiddenLinkColumnsAreStillSelected() {
+    var t = new MetaTable("T", "T", List.of(col("A", SqlType.STRING, false), col("FK", SqlType.INTEGER, true),
+        col("H", SqlType.STRING, true)), List.of("A"), List.of());
+    var link = new MetaLink("T(FK)->P", "T", List.of("FK"), "P", List.of("ID"), LinkKind.REFERENCE,
+        LinkSource.NAMING_CONVENTION, 0.9);
+    var model = new fr.portailgen.core.model.MetaModel("x", List.of(t), List.of(link), "T");
+    assertThat(new SqlBuilder(model, null).selectPage(t, 0, 20).sql())
+        .isEqualTo("SELECT \"A\", \"FK\" FROM \"T\" ORDER BY \"A\" LIMIT ? OFFSET ?");
+  }
+
+  @Test
+  void keylessTableOrdersByAllSelectedColumns() {
+    var t = new MetaTable("K", "K", List.of(col("A", SqlType.STRING, false), col("B", SqlType.STRING, false),
+        col("H", SqlType.STRING, true)), List.of(), List.of());
+    assertThat(new SqlBuilder().selectPage(t, 0, 20).sql())
+        .isEqualTo("SELECT \"A\", \"B\" FROM \"K\" ORDER BY \"A\", \"B\" LIMIT ? OFFSET ?");
+  }
 }
