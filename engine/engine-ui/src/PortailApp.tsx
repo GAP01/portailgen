@@ -61,13 +61,16 @@ function Home({ api, onOpen }: { api: ReturnType<typeof createApi>; onOpen: (t: 
   );
 }
 
-function FicheRoute({ api, table, id, onOpen }: { api: ReturnType<typeof createApi>; table: string; id: string; onOpen: (t: string, i: string) => void }) {
+function FicheRoute({ api, table, id, onOpen, shown, onShown }: { api: ReturnType<typeof createApi>; table: string; id: string; onOpen: (t: string, i: string) => void; shown: boolean; onShown: () => void }) {
   const { visit } = useTrail();
-  const onLoaded = useCallback((f: FicheData) => visit({ table, id, display: f.display }), [visit, table, id]);
+  const onLoaded = useCallback((f: FicheData) => {
+    visit({ table, id, display: f.display });
+    onShown();
+  }, [visit, table, id, onShown]);
   return (
     <>
       <Fiche api={api} table={table} id={id} onOpen={onOpen} onLoaded={onLoaded} />
-      <Relations api={api} table={table} id={id} onOpen={onOpen} />
+      {shown && <Relations api={api} table={table} id={id} onOpen={onOpen} />}
     </>
   );
 }
@@ -75,12 +78,15 @@ function FicheRoute({ api, table, id, onOpen }: { api: ReturnType<typeof createA
 function Shell({ apiBaseUrl }: PortailAppProps) {
   const api = useMemo(() => createApi(apiBaseUrl), [apiBaseUrl]);
   const route = useRoute();
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const routeKey = route.kind === 'fiche' ? route.table + '/' + route.id : null;
+  const onShown = useCallback(() => setShownKey(routeKey), [routeKey]);
   return (
     <div className="pg-app">
-      <Breadcrumb onHome={goHome} onOpen={go} />
+      <Breadcrumb onHome={goHome} onOpen={go} current={route.kind === 'fiche' && shownKey === routeKey ? route : null} />
       {route.kind === 'home'
         ? <Home api={api} onOpen={go} />
-        : <FicheRoute key={route.table + '/' + route.id} api={api} table={route.table} id={route.id} onOpen={go} />}
+        : <FicheRoute key={route.table + '/' + route.id} api={api} table={route.table} id={route.id} onOpen={go} shown={shownKey === routeKey} onShown={onShown} />}
     </div>
   );
 }

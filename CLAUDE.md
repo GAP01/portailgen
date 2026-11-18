@@ -32,6 +32,8 @@ java -jar engine/engine-cli/target/portail-cli.jar analyse --ddl clients/demo/dd
      --overrides clients/demo/overrides.json --out clients/demo/metamodel.json
 java -jar engine/engine-cli/target/portail-cli.jar seed --metamodel clients/demo/metamodel.json \
      --jdbc-url jdbc:postgresql://localhost:5433/demo --user demo --password demo --rows 10000
+# analyse en mode connecté (PostgreSQL ; exclusif avec --ddl, les 4 options sont requises ensemble) :
+java -jar engine/engine-cli/target/portail-cli.jar analyse --jdbc-url jdbc:postgresql://localhost:5433/demo      --user demo --password demo --schema public --overrides clients/demo/overrides.json --out clients/demo/metamodel.json
 ```
 
 Lancer la démo de bout en bout (`-am spring-boot:run` ne fonctionne pas : installer d'abord, puis lancer depuis la racine) :
@@ -50,13 +52,13 @@ npm run dev -w clients/demo/frontend                           # UI sur :5173, p
 
 - `engine/engine-core` (Java) : lecture du DDL Oracle (tolérante : clauses de stockage, `GRANT`, `/`, etc. ignorés avec avertissement), détection des liens, construction du **métamodèle**, accès lecture seule aux données (requêtes générées, jamais de `SELECT *`).
 - `engine/engine-api` (Spring Boot) : API REST `/api/v1` — `GET /objets`, liste paginée, fiche, relations (onglets avec compteurs), enfants paginés. Table inconnue ou ligne absente → 404.
-- `engine/engine-cli` : `analyse` (DDL → métamodèle) et `seed` (génère des données de test).
+- `engine/engine-cli` : `analyse` (DDL Oracle ou schéma PostgreSQL connecté → métamodèle ; sources exclusives) et `seed` (génère des données de test).
 - `engine/engine-ui` (`@portailgen/engine-ui`, React 19 + TS) : `createApi`, `ObjectList`, `Fiche`, `Relations`, `PortailApp` (routage par hash + fil d'Ariane persisté en `sessionStorage`). Consommé en source par les workspaces.
 - `clients/demo` : `ddl/` (schéma Oracle d'historique assurance-vie), `overrides.json`, `docker-compose.yml` (PostgreSQL), `backend/` (Spring Boot qui embarque engine-api), `frontend/` (Vite, `<PortailApp apiBaseUrl="/api/v1" />`).
 
 **Flux du métamodèle.** DDL (+ commentaires de colonnes) → `analyse` → `metamodel.json` (**généré, git-ignoré**) lu au démarrage par le backend (`portail.metamodel`). `overrides.json` (versionné) contient les corrections manuelles (objet central, libellés, nature des liens…) ; une ré-analyse ne les écrase jamais ; les entrées qui visent des tables/colonnes/liens disparus sont ignorées avec avertissement.
 
-**Mode DDL vs mode connecté.** Lot 1 : seul le mode DDL (analyse d'un export de schéma) existe ; les données sont lues dans PostgreSQL, dont les noms physiques = noms canoniques Oracle (quotés). Le mode connecté Oracle est hors lot 1. L'outil n'écrit jamais dans la base cliente (seule exception : `seed`, base de démo uniquement).
+**Mode DDL vs mode connecté.** `analyse` lit soit un DDL Oracle (`--ddl`, fichier ou répertoire ; mode DDL, cas de la cible), soit un schéma PostgreSQL vivant (`--jdbc-url --user --password --schema`, via `PostgresIntrospector` ; mode connecté) : les deux sont exclusifs. Seul le mode connecté **Oracle** est hors lot 1. À l'exécution, les données sont lues dans PostgreSQL (noms physiques = noms canoniques Oracle, quotés). L'outil n'écrit jamais dans la base cliente (seule exception : `seed`, base de démo uniquement).
 
 **Règles à respecter.**
 - Tout identifiant SQL vient du métamodèle et est quoté ; les valeurs sont toujours des paramètres liés.

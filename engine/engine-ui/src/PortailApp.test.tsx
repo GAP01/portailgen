@@ -102,6 +102,18 @@ test('un lien orphelin affiche « Élément introuvable » sans casser le fil', 
   stubFetch({ ...routes(), '/objets/PERSONNE/9': 404, '/objets/PERSONNE/9/relations': 404 });
   window.location.hash = '#/o/PERSONNE/9';
   render(<PortailApp apiBaseUrl="/api/v1" />);
-  expect((await screen.findAllByText('Élément introuvable')).length).toBeGreaterThan(0);
+  expect(await screen.findByText('Élément introuvable')).toBeTruthy();
   expect(trail()).toEqual(['Accueil']);
+});
+
+test("après un 404, l'entrée précédente du fil redevient cliquable", async () => {
+  stubFetch({ ...routes(), '/objets/PERSONNE/9': 404 });
+  sessionStorage.setItem('portailgen.trail', JSON.stringify([{ table: 'PERSONNE', id: '1', display: 'Personne A' }]));
+  window.location.hash = '#/o/PERSONNE/9';
+  render(<PortailApp apiBaseUrl="/api/v1" />);
+  expect(await screen.findByText('Élément introuvable')).toBeTruthy();
+  const nav = screen.getByRole('navigation', { name: "Fil d'Ariane" });
+  fireEvent.click(within(nav).getByRole('button', { name: 'Personne A' }));
+  await screen.findByRole('heading', { name: 'Personne A' });
+  expect(trail()).toEqual(['Accueil', 'Personne A']);
 });
