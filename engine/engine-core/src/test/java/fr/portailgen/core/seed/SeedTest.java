@@ -254,4 +254,45 @@ class SeedTest {
       exec("DROP TABLE IF EXISTS \"T_C\", \"T_P\" CASCADE");
     }
   }
+
+  private static DataSource freshDb(String name) throws Exception {
+    exec("DROP DATABASE IF EXISTS " + name, "CREATE DATABASE " + name);
+    PGSimpleDataSource d = new PGSimpleDataSource();
+    d.setUrl(PG.getJdbcUrl().replace("/" + PG.getDatabaseName(), "/" + name));
+    d.setUser(PG.getUsername());
+    d.setPassword(PG.getPassword());
+    return d;
+  }
+
+  private static long countIn(DataSource d, String sql) throws Exception {
+    try (Connection c = d.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+      rs.next();
+      return rs.getLong(1);
+    }
+  }
+
+  @Test
+  void refusesToTouchExistingTablesWithoutMarker() throws Exception {
+    DataSource other = freshDb("clientdb");
+    try (Connection c = other.getConnection(); Statement s = c.createStatement()) {
+      s.execute("CREATE TABLE \"PERSONNE\" (\"ID_PERSONNE\" bigint PRIMARY KEY, \"NOM\" text)");
+      s.execute("INSERT INTO \"PERSONNE\" VALUES (1, 'precieux')");
+    }
+    assertThatThrownBy(() -> new DemoSchemaWriter().recreate(other, model))
+        .isInstanceOf(DemoSchemaWriter.NotADemoDatabaseException.class)
+        .hasMessageContaining("PERSONNE").hasMessageContaining("--force");
+    assertThat(countIn(other, "SELECT count(*) FROM \"PERSONNE\"")).isEqualTo(1);
+    // --force : autorisé
+    new DemoSchemaWriter().recreate(other, model, true);
+    assertThat(countIn(other, "SELECT count(*) FROM \"PERSONNE\"")).isZero();
+  }
+
+  @Test
+  void acceptsFreshDatabaseThenReseedWithMarker() throws Exception {
+    DataSource fresh = freshDb("freshdb");
+    new DemoSchemaWriter().recreate(fresh, model);
+    assertThat(countIn(fresh, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'portailgen_demo'"))
+        .isEqualTo(1);
+    new DemoSchemaWriter().recreate(fresh, model);
+  }
 }

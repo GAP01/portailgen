@@ -82,6 +82,10 @@ final class AnalyseCommand implements Callable<Integer> {
       } catch (RuntimeException e) {
         throw new InputException("Connexion ou introspection impossible (" + j.url + ") : " + e.getMessage());
       }
+      if (raw.tables().isEmpty()) {
+        throw new InputException("Aucune table trouvée dans le schéma " + j.schema
+            + " (attention à la casse : PostgreSQL distingue public de PUBLIC)");
+      }
       label = j.url + "#" + j.schema;
     }
 

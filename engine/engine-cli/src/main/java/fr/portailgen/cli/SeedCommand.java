@@ -41,6 +41,10 @@ final class SeedCommand implements Callable<Integer> {
       description = "Lignes dans la table centrale (défaut : ${DEFAULT-VALUE})")
   int rows;
 
+  @Option(names = "--force",
+      description = "Écrase les tables existantes même si la base n'a pas été créée par seed (DESTRUCTIF)")
+  boolean force;
+
   @Option(names = "--seed", defaultValue = "42", description = "Graine aléatoire (défaut : ${DEFAULT-VALUE})")
   long seed;
 
@@ -68,7 +72,12 @@ final class SeedCommand implements Callable<Integer> {
     } catch (SQLException e) {
       throw new InputException("Connexion impossible (" + url + ") : " + e.getMessage());
     }
-    List<String> warnings = new DemoSchemaWriter().recreate(ds, model);
+    List<String> warnings;
+    try {
+      warnings = new DemoSchemaWriter().recreate(ds, model, force);
+    } catch (DemoSchemaWriter.NotADemoDatabaseException e) {
+      throw new InputException(e.getMessage());
+    }
     new FakeDataGenerator().fill(ds, model, rows, seed);
     for (String w : warnings) {
       stdout.println("Avertissement : " + w);

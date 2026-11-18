@@ -21,9 +21,31 @@ import javax.sql.DataSource;
  */
 public final class DemoSchemaWriter {
 
+  /** Table repère créée par le premier seed : seule garantie que la base est bien une base de démonstration. */
+  public static final String MARKER_TABLE = "portailgen_demo";
+
+  /** La base cible contient déjà des tables du modèle sans avoir été créée par un seed précédent. */
+  public static final class NotADemoDatabaseException extends IllegalStateException {
+    public NotADemoDatabaseException(String message) {
+      super(message);
+    }
+  }
+
   /** @return avertissements (contraintes non créées) ; vide si tout est reproduit. */
   public List<String> recreate(DataSource ds, MetaModel model) {
+    return recreate(ds, model, false);
+  }
+
+  /**
+   * @param force si vrai, recrée même si des tables du modèle existent sans table repère
+   * @return avertissements (contraintes non créées) ; vide si tout est reproduit.
+   */
+  public List<String> recreate(DataSource ds, MetaModel model, boolean force) {
+    if (!force) {
+      checkDemoDatabase(ds, model);
+    }
     List<String> statements = new ArrayList<>();
+    statements.add("CREATE TABLE IF NOT EXISTS " + q(MARKER_TABLE) + " (created_at timestamp DEFAULT now())");
     for (MetaTable t : model.tables()) {
       statements.add("DROP TABLE IF EXISTS " + q(t.name()) + " CASCADE");
     }
@@ -89,6 +111,32 @@ public final class DemoSchemaWriter {
       throw new IllegalStateException("Création du schéma de démonstration impossible : " + e.getMessage(), e);
     }
     return warnings;
+  }
+
+  private static void checkDemoDatabase(DataSource ds, MetaModel model) {
+    List<String> existing = new ArrayList<>();
+    boolean marker = false;
+    try (Connection c = ds.getConnection(); Statement s = c.createStatement();
+        java.sql.ResultSet rs = s.executeQuery(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()")) {
+      java.util.Set<String> names = new HashSet<>();
+      while (rs.next()) {
+        names.add(rs.getString(1));
+      }
+      marker = names.contains(MARKER_TABLE);
+      for (MetaTable t : model.tables()) {
+        if (names.contains(t.name())) {
+          existing.add(t.name());
+        }
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException("Lecture de la base cible impossible : " + e.getMessage(), e);
+    }
+    if (!marker && !existing.isEmpty()) {
+      throw new NotADemoDatabaseException("La base cible contient déjà des tables du modèle (" + String.join(", ", existing)
+          + ") et n'a pas été créée par `seed` : refus de les supprimer. Utilisez une base de démonstration vide, "
+          + "ou --force si vous êtes certain de pouvoir écraser ces tables.");
+    }
   }
 
   private static String createTable(MetaTable t) {
