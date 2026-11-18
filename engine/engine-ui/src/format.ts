@@ -1,0 +1,37 @@
+import type { FieldData } from './api';
+
+export const EMPTY = '—';
+
+const dateFmt = new Intl.DateTimeFormat('fr-FR');
+const dateTimeFmt = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'medium' });
+const decimalFmt = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Parses ISO date / timestamp as local time to avoid timezone shifts. */
+function parseLocal(s: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+  if (!m) return null;
+  return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
+}
+
+export function formatValue(f: Pick<FieldData, 'type' | 'value'>): string {
+  const v = f.value;
+  if (v === null || v === undefined || v === '') return EMPTY;
+  switch (f.type) {
+    case 'DATE': {
+      const d = parseLocal(String(v));
+      return d ? dateFmt.format(d) : String(v);
+    }
+    case 'TIMESTAMP': {
+      const d = parseLocal(String(v));
+      return d ? dateTimeFmt.format(d) : String(v);
+    }
+    case 'DECIMAL': {
+      const n = Number(v);
+      return Number.isFinite(n) ? decimalFmt.format(n) : String(v);
+    }
+    case 'BOOLEAN':
+      return v === true || v === 'true' ? 'Oui' : v === false || v === 'false' ? 'Non' : String(v);
+    default:
+      return String(v);
+  }
+}
