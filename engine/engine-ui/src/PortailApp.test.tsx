@@ -20,7 +20,7 @@ function routes() {
     '/objets/PERSONNE/1': fiche('PERSONNE', 'Personne', '1', 'Personne A'),
     '/objets/PERSONNE/2': fiche('PERSONNE', 'Personne', '2', 'Personne B'),
     '/objets/PERSONNE/1/relations': [
-      { linkId: L, direction: 'CHILDREN', table: 'CONTRAT', label: 'Contrats', kind: 'COMPOSITION', count: 1 },
+      { linkId: L, direction: 'CHILDREN', table: 'CONTRAT', label: 'Contrats', kind: 'COMPOSITION', count: 1, id: null },
     ],
     '/objets/PERSONNE/2/relations': [],
     ['/objets/PERSONNE/1/relations/' + encodeURIComponent(L) + '?page=0&size=20']: page([{ id: '10', display: 'Contrat X' }]),

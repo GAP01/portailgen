@@ -43,7 +43,13 @@ export function Relations({ api, table, id, onOpen }: RelationsProps) {
     <section className="pg-relations">
       {parents.length > 0 && (
         <ul className="pg-parents">
-          {parents.map((p) => <li key={p.linkId}>{p.label}</li>)}
+          {parents.map((p) => (
+            <li key={p.linkId}>
+              {p.id !== null
+                ? <button type="button" onClick={() => onOpen(p.table, p.id as string)}>{p.label}</button>
+                : p.label}
+            </li>
+          ))}
         </ul>
       )}
       {children.length > 0 && (

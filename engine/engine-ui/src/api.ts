@@ -18,6 +18,8 @@ export interface RelationInfo {
   label: string;
   kind: string;
   count: number;
+  /** PARENT : id de la ligne cible, null si absente ou valeur nulle. */
+  id: string | null;
 }
 
 export class NotFoundError extends Error {
