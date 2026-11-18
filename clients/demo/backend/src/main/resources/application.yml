@@ -3,6 +3,8 @@ spring:
     url: jdbc:postgresql://localhost:5433/demo
     username: demo
     password: demo
+    hikari:
+      read-only: true
 portail:
   metamodel: ../metamodel.json
 server:

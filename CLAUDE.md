@@ -50,21 +50,21 @@ npm run dev -w clients/demo/frontend                           # UI sur :5173, p
 
 **Moteur (réutilisable) vs projet client.** `engine/` est la bibliothèque générique ; `clients/demo/` est un projet client qui n'apporte que des données de configuration et du câblage.
 
-- `engine/engine-core` (Java) : lecture du DDL Oracle (tolérante : clauses de stockage, `GRANT`, `/`, etc. ignorés avec avertissement), détection des liens, construction du **métamodèle**, accès lecture seule aux données (requêtes générées, jamais de `SELECT *`).
-- `engine/engine-api` (Spring Boot) : API REST `/api/v1` — `GET /objets`, liste paginée, fiche, relations (onglets avec compteurs), enfants paginés. Table inconnue ou ligne absente → 404.
+- `engine/engine-core` (Java) : lecture du DDL Oracle (tolérante : clauses de stockage, `GRANT`, `/`, etc. ignorés avec avertissement), introspection d'un schéma PostgreSQL vivant (`PostgresIntrospector`), détection des liens, construction du **métamodèle**, et `seed` (`DemoSchemaWriter`, `FakeDataGenerator` : base de démonstration uniquement).
+- `engine/engine-api` (Spring Boot) : accès aux données en lecture seule (`SqlBuilder`, `RowRepository` : requêtes générées, jamais de `SELECT *`) et API REST `/api/v1` — `GET /objets`, liste paginée, fiche, relations (onglets avec compteurs ; les relations PARENT portent l'id de la cible), enfants paginés. Table inconnue ou ligne absente → 404. Propriété optionnelle `portail.schema` : qualifie les tables (`"schema"."TABLE"`) en mode connecté sur un schéma non par défaut (alternative : `?currentSchema=` dans l'URL JDBC).
 - `engine/engine-cli` : `analyse` (DDL Oracle ou schéma PostgreSQL connecté → métamodèle ; sources exclusives) et `seed` (génère des données de test).
 - `engine/engine-ui` (`@portailgen/engine-ui`, React 19 + TS) : `createApi`, `ObjectList`, `Fiche`, `Relations`, `PortailApp` (routage par hash + fil d'Ariane persisté en `sessionStorage`). Consommé en source par les workspaces.
 - `clients/demo` : `ddl/` (schéma Oracle d'historique assurance-vie), `overrides.json`, `docker-compose.yml` (PostgreSQL), `backend/` (Spring Boot qui embarque engine-api), `frontend/` (Vite, `<PortailApp apiBaseUrl="/api/v1" />`).
 
 **Flux du métamodèle.** DDL (+ commentaires de colonnes) → `analyse` → `metamodel.json` (**généré, git-ignoré**) lu au démarrage par le backend (`portail.metamodel`). `overrides.json` (versionné) contient les corrections manuelles (objet central, libellés, nature des liens…) ; une ré-analyse ne les écrase jamais ; les entrées qui visent des tables/colonnes/liens disparus sont ignorées avec avertissement.
 
-**Mode DDL vs mode connecté.** `analyse` lit soit un DDL Oracle (`--ddl`, fichier ou répertoire ; mode DDL, cas de la cible), soit un schéma PostgreSQL vivant (`--jdbc-url --user --password --schema`, via `PostgresIntrospector` ; mode connecté) : les deux sont exclusifs. Seul le mode connecté **Oracle** est hors lot 1. À l'exécution, les données sont lues dans PostgreSQL (noms physiques = noms canoniques Oracle, quotés). L'outil n'écrit jamais dans la base cliente (seule exception : `seed`, base de démo uniquement).
+**Mode DDL vs mode connecté.** `analyse` lit soit un DDL Oracle (`--ddl`, fichier ou répertoire ; mode DDL, cas de la cible), soit un schéma PostgreSQL vivant (`--jdbc-url --user --password --schema`, via `PostgresIntrospector` ; mode connecté) : les deux sont exclusifs. Seul le mode connecté **Oracle** est hors lot 1. À l'exécution, les données sont lues dans PostgreSQL (noms physiques = noms canoniques Oracle, quotés). L'outil n'écrit jamais dans la base cliente (seule exception : `seed`, base de démo uniquement). `seed` refuse de supprimer des tables existantes si la base n'a pas été créée par un `seed` précédent (table repère `portailgen_demo`) : `--force` pour passer outre (destructif). Le backend lit en lecture seule (`spring.datasource.hikari.read-only: true` dans la démo) ; pour un déploiement client, utiliser en plus un utilisateur de base en lecture seule.
 
 **Règles à respecter.**
 - Tout identifiant SQL vient du métamodèle et est quoté ; les valeurs sont toujours des paramètres liés.
 - Détection des liens : colonne `%_R_NomTable` (convention de l'ESF) ou clé étrangère déclarée ; par défaut un lien est une REFERENCE, COMPOSITION seulement sur indice fort.
 - Identifiants d'URL opaques (base64url d'un tableau JSON des valeurs de clé) : clés composites et caractères spéciaux font l'aller-retour. Table sans clé primaire : listée mais non ouvrable.
-- Libellés métier : commentaire de colonne, sinon nom humanisé, sinon override. Textes d'interface en français. Pagination systématique (défaut 20, max 100).
+- Libellés métier : override > commentaire de colonne > nom humanisé. Textes d'interface en français. Pagination systématique (défaut 20, max 100).
 - Performance : aucune page > 2 s (mesurée sur la démo à 10 000 personnes ; les index sur clés étrangères ne sont pas créés par le moteur).
 
 ## Points ouverts à clarifier plutôt qu'à supposer
