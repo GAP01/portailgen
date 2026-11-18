@@ -2,48 +2,68 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## État du dépôt
+## Contexte
 
-Aucun code n'existe encore. Le dossier contient uniquement les deux documents de cadrage, qui font foi pour le besoin :
+POC d'un **portail trentenaire** : un portail web pour gestionnaire qui affiche **toutes** les données d'une base historique, via un **moteur d'IHM générique piloté par le modèle de données** (pas d'écrans codés à la main). Le code sera remis à MacifVie. Stack imposée : Java 21 / Spring Boot / PostgreSQL / React 19.
 
-- `Appel d'offre.docx` : appel d'offres (périmètre, stack imposée, performance, livrables).
-- `Portail trentenaire.docx` : ESF « FEV1889 – Portail trentenaire » (Mutavie). Seule la section *Solutions détaillées* est réellement renseignée ; le reste est un gabarit vide (lexique, volumétrie, chiffrage, lotissement…).
+Documents de cadrage (font foi pour le besoin) : `Appel d'offre.docx` (périmètre, performance, livrables) et `Portail trentenaire.docx` (ESF FEV1889 ; seule la section *Solutions détaillées* est renseignée). Le plan et les rapports de tâches sont dans `.superpowers/sdd/` (git-ignoré) et `docs/`.
 
-Ne pas inventer de commandes de build/test tant que le projet n'est pas initialisé ; mettre à jour ce fichier lorsqu'il le sera.
+Lot 1 (socle moteur) : analyse du schéma, API de lecture, composants React, démo. **Hors lot 1** : recherche, listes de valeurs, aperçu au survol, chronologie, suppression logique, purge RGPD, journaux, authentification, mode connecté Oracle.
 
-## Objectif
+## Commandes
 
-POC d'un **portail trentenaire** : stocker des données et les afficher dans un portail web destiné à un gestionnaire. Périmètre initial : **les adhérents**. Le code source sera remis à MacifVie, accompagné d'une présentation du dossier de conception.
+Toujours depuis la racine. Windows/Git Bash : `export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-21.0.13.9-hotspot"` avant Maven. Docker requis (Testcontainers + base de démo).
 
-## Stack imposée
+```bash
+./mvnw verify                                   # build + tests Java de tous les modules
+./mvnw -pl engine/engine-core -am test          # tests d'un module (-am : avec ses dépendances)
+./mvnw -pl engine/engine-api -am test -Dtest=NomDeClasseTest -Dsurefire.failIfNoSpecifiedTests=false   # une seule classe
+npm install                                     # workspaces npm : engine/engine-ui, clients/demo/frontend
+npm test -w engine/engine-ui                    # tests UI (Vitest + Testing Library)
+npm run build -w engine/engine-ui               # tsc + build de la bibliothèque
+npm run build -w clients/demo/frontend          # build du frontend de démo
+```
 
-Java 21 / Spring Boot / PostgreSQL / React 19.
+CLI (`engine-cli`, jar exécutable `portail-cli.jar`) :
 
-## Exigences de l'appel d'offres
+```bash
+./mvnw -q -pl engine/engine-cli -am package -DskipTests
+java -jar engine/engine-cli/target/portail-cli.jar analyse --ddl clients/demo/ddl/historique_assurance_vie.sql \
+     --overrides clients/demo/overrides.json --out clients/demo/metamodel.json
+java -jar engine/engine-cli/target/portail-cli.jar seed --metamodel clients/demo/metamodel.json \
+     --jdbc-url jdbc:postgresql://localhost:5433/demo --user demo --password demo --rows 10000
+```
 
-- Le portail affiche **toutes** les données enregistrées en base.
-- Navigation simple et fluide pour le gestionnaire.
-- **Purge RGPD autonome** : le produit purge lui-même les éléments quand la réglementation l'impose et **fournit la liste des éléments purgés**.
-- API exposant :
-  - un service de **recherche** d'une ressource selon des paramètres d'entrée ;
-  - un service de **suppression logique** d'une ressource (pas de suppression physique).
-- **Performance** : aucune page ne doit dépasser 2 secondes d'affichage.
-- Recensement des données : « à définir » (aucun modèle de données fourni pour l'instant).
+Lancer la démo de bout en bout (`-am spring-boot:run` ne fonctionne pas : installer d'abord, puis lancer depuis la racine) :
 
-## Architecture cible (ESF – Solutions détaillées)
+```bash
+docker compose -f clients/demo/docker-compose.yml up -d        # PostgreSQL de démo, port 5433
+# (générer metamodel.json avec `analyse`, puis `seed` si la base est vide : voir ci-dessus)
+./mvnw -pl engine/engine-api -am install -DskipTests
+./mvnw -pl clients/demo/backend spring-boot:run                # API sur :8080 (portail.metamodel: ../metamodel.json)
+npm run dev -w clients/demo/frontend                           # UI sur :5173, proxy /api -> :8080
+```
 
-Le cœur du projet est un **moteur d'IHM générique piloté par le modèle de données (MCD)**, et non des écrans codés à la main.
+## Architecture
 
-- **Modèle en étoile** centré sur l'objet **Personne** ; toutes les autres tables en découlent.
-- **Seul point d'entrée développé spécifiquement** : l'IHM de recherche de l'objet principal (à rendre dynamique autant que possible).
-- Une fois l'objet principal consulté, **toutes les IHM sont générées dynamiquement** à la lecture des métadonnées et des données.
-- Chaque colonne porte un **paramétrage stocké dans le MCD** ; le **libellé affiché** d'un champ vient d'une colonne de libellé ou de la description de la colonne (ex. `COMMENT ON COLUMN` PostgreSQL).
-- Le rendu d'une donnée dépend du type de la colonne :
-  - **énuméré** → afficher le libellé correspondant ;
-  - **Zetyp** → afficher le libellé correspondant (terme métier non défini dans les documents : demander sa signification avant d'implémenter) ;
-  - **clé étrangère** → au survol du bouton, pré-affichage de l'IHM cible ; au clic, navigation vers cette IHM.
-- **Convention de détection des clés étrangères** : le nom de colonne suit le motif `%_R_NomTable` (le suffixe `_R_<NomTable>` désigne la table référencée). Cette convention conditionne tout le moteur de navigation ; la respecter dans tout schéma créé.
-- La navigation doit fonctionner **dans les deux sens** (parent → enfants et enfant → parent). La phrase correspondante de l'ESF est tronquée : clarifier avec l'utilisateur le mécanisme attendu pour la navigation inverse.
+**Moteur (réutilisable) vs projet client.** `engine/` est la bibliothèque générique ; `clients/demo/` est un projet client qui n'apporte que des données de configuration et du câblage.
+
+- `engine/engine-core` (Java) : lecture du DDL Oracle (tolérante : clauses de stockage, `GRANT`, `/`, etc. ignorés avec avertissement), détection des liens, construction du **métamodèle**, accès lecture seule aux données (requêtes générées, jamais de `SELECT *`).
+- `engine/engine-api` (Spring Boot) : API REST `/api/v1` — `GET /objets`, liste paginée, fiche, relations (onglets avec compteurs), enfants paginés. Table inconnue ou ligne absente → 404.
+- `engine/engine-cli` : `analyse` (DDL → métamodèle) et `seed` (génère des données de test).
+- `engine/engine-ui` (`@portailgen/engine-ui`, React 19 + TS) : `createApi`, `ObjectList`, `Fiche`, `Relations`, `PortailApp` (routage par hash + fil d'Ariane persisté en `sessionStorage`). Consommé en source par les workspaces.
+- `clients/demo` : `ddl/` (schéma Oracle d'historique assurance-vie), `overrides.json`, `docker-compose.yml` (PostgreSQL), `backend/` (Spring Boot qui embarque engine-api), `frontend/` (Vite, `<PortailApp apiBaseUrl="/api/v1" />`).
+
+**Flux du métamodèle.** DDL (+ commentaires de colonnes) → `analyse` → `metamodel.json` (**généré, git-ignoré**) lu au démarrage par le backend (`portail.metamodel`). `overrides.json` (versionné) contient les corrections manuelles (objet central, libellés, nature des liens…) ; une ré-analyse ne les écrase jamais ; les entrées qui visent des tables/colonnes/liens disparus sont ignorées avec avertissement.
+
+**Mode DDL vs mode connecté.** Lot 1 : seul le mode DDL (analyse d'un export de schéma) existe ; les données sont lues dans PostgreSQL, dont les noms physiques = noms canoniques Oracle (quotés). Le mode connecté Oracle est hors lot 1. L'outil n'écrit jamais dans la base cliente (seule exception : `seed`, base de démo uniquement).
+
+**Règles à respecter.**
+- Tout identifiant SQL vient du métamodèle et est quoté ; les valeurs sont toujours des paramètres liés.
+- Détection des liens : colonne `%_R_NomTable` (convention de l'ESF) ou clé étrangère déclarée ; par défaut un lien est une REFERENCE, COMPOSITION seulement sur indice fort.
+- Identifiants d'URL opaques (base64url d'un tableau JSON des valeurs de clé) : clés composites et caractères spéciaux font l'aller-retour. Table sans clé primaire : listée mais non ouvrable.
+- Libellés métier : commentaire de colonne, sinon nom humanisé, sinon override. Textes d'interface en français. Pagination systématique (défaut 20, max 100).
+- Performance : aucune page > 2 s (mesurée sur la démo à 10 000 personnes ; les index sur clés étrangères ne sont pas créés par le moteur).
 
 ## Points ouverts à clarifier plutôt qu'à supposer
 
@@ -51,3 +71,4 @@ Le cœur du projet est un **moteur d'IHM générique piloté par le modèle de d
 - Liste des données/tables (recensement « à définir »).
 - Règles RGPD de purge (durées de conservation, critères) — non précisées.
 - Volumétrie attendue — non renseignée.
+- Navigation inverse (enfant → parent) : phrase de l'ESF tronquée ; le lot 1 expose les liens parents/enfants dans les deux sens, à valider.

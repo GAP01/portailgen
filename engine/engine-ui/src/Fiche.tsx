@@ -9,10 +9,13 @@ export interface FicheProps {
   table: string;
   id: string;
   onOpen: (table: string, id: string) => void;
+  /** Appelé quand la fiche est chargée (ex. pour alimenter le fil d'Ariane). Identité ignorée comme `api`. */
+  onLoaded?: (fiche: FicheData) => void;
 }
 
-export function Fiche({ api, table, id, onOpen }: FicheProps) {
+export function Fiche({ api, table, id, onOpen, onLoaded }: FicheProps) {
   const apiRef = useLatest(api);
+  const onLoadedRef = useLatest(onLoaded);
   const [fiche, setFiche] = useState<FicheData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,14 +24,17 @@ export function Fiche({ api, table, id, onOpen }: FicheProps) {
     setFiche(null);
     setError(null);
     apiRef.current.fiche(table, id).then(
-      (f) => { if (!cancelled) setFiche(f); },
+      (f) => { if (cancelled) return;
+        setFiche(f);
+        onLoadedRef.current?.(f);
+      },
       (e: unknown) => {
         if (cancelled) return;
         setError(e instanceof NotFoundError ? 'Élément introuvable' : e instanceof Error ? e.message : String(e));
       },
     );
     return () => { cancelled = true; };
-  }, [apiRef, table, id]);
+  }, [apiRef, onLoadedRef, table, id]);
 
   if (error) return <p role="alert">{error}</p>;
   if (!fiche) return <p>Chargement…</p>;

@@ -1,4 +1,4 @@
 {
   "private": true,
-  "workspaces": ["engine/engine-ui"]
+  "workspaces": ["engine/engine-ui", "clients/demo/frontend"]
 }
