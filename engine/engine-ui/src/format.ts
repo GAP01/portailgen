@@ -26,8 +26,8 @@ export function formatValue(f: Pick<FieldData, 'type' | 'value'>): string {
       return d ? dateTimeFmt.format(d) : String(v);
     }
     case 'DECIMAL': {
-      const n = Number(v);
-      return Number.isFinite(n) ? decimalFmt.format(n) : String(v);
+      const t = String(v).trim();
+      return /^-?\d+(\.\d+)?$/.test(t) ? decimalFmt.format(t as Intl.StringNumericLiteral) : String(v);
     }
     case 'BOOLEAN':
       return v === true || v === 'true' ? 'Oui' : v === false || v === 'false' ? 'Non' : String(v);

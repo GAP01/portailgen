@@ -1,8 +1,10 @@
+import { useLatest } from './useLatest';
 import { useEffect, useState } from 'react';
 import { NotFoundError, type Api, type FicheData } from './api';
 import { EMPTY, formatValue } from './format';
 
 export interface FicheProps {
+  /** Create once (module level or useMemo); its identity is ignored, only table/id trigger refetch. */
   api: Api;
   table: string;
   id: string;
@@ -10,6 +12,7 @@ export interface FicheProps {
 }
 
 export function Fiche({ api, table, id, onOpen }: FicheProps) {
+  const apiRef = useLatest(api);
   const [fiche, setFiche] = useState<FicheData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,7 +20,7 @@ export function Fiche({ api, table, id, onOpen }: FicheProps) {
     let cancelled = false;
     setFiche(null);
     setError(null);
-    api.fiche(table, id).then(
+    apiRef.current.fiche(table, id).then(
       (f) => { if (!cancelled) setFiche(f); },
       (e: unknown) => {
         if (cancelled) return;
@@ -25,7 +28,7 @@ export function Fiche({ api, table, id, onOpen }: FicheProps) {
       },
     );
     return () => { cancelled = true; };
-  }, [api, table, id]);
+  }, [apiRef, table, id]);
 
   if (error) return <p role="alert">{error}</p>;
   if (!fiche) return <p>Chargement…</p>;

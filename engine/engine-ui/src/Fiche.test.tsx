@@ -13,6 +13,7 @@ test('Fiche affiche libellés métier et lien cliquable', async () => {
       table: 'CONTRAT', tableLabel: 'Contrat', id: 'C/1', display: 'Contrat 1',
       fields: [
         { name: 'DATE_EFFET', label: "Date d'effet du contrat", type: 'DATE', value: '1998-03-01', link: null },
+        { name: 'CREE', label: 'Créé le', type: 'TIMESTAMP', value: '2024-05-06T13:45:09', link: null },
         { name: 'PRIME', label: 'Prime', type: 'DECIMAL', value: '1234.5', link: null },
         { name: 'NOTE', label: 'Note', type: 'STRING', value: null, link: null },
         { name: 'ASSURE', label: 'Assuré', type: 'STRING', value: 'Dupont', link: { table: 'PERSONNE', id: 'P~7' } },
@@ -25,6 +26,7 @@ test('Fiche affiche libellés métier et lien cliquable', async () => {
   expect(screen.getByText('Contrat')).toBeTruthy();
   expect(screen.getByText("Date d'effet du contrat :")).toBeTruthy();
   expect(screen.getByText('01/03/1998')).toBeTruthy();
+  expect(screen.getByText(/06\/05\/2024.*13:45/)).toBeTruthy();
   expect(screen.getByText(/1\s?234,50/)).toBeTruthy();
   expect(screen.getByText('—')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Dupont' }));

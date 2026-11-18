@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLatest } from './useLatest';
 import type { Api, RelationInfo } from './api';
 import { ObjectList } from './ObjectList';
 
 export interface RelationsProps {
+  /** Create once (module level or useMemo); its identity is ignored, only table/id trigger refetch. */
   api: Api;
   table: string;
   id: string;
@@ -10,6 +12,7 @@ export interface RelationsProps {
 }
 
 export function Relations({ api, table, id, onOpen }: RelationsProps) {
+  const apiRef = useLatest(api);
   const [relations, setRelations] = useState<RelationInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -19,7 +22,7 @@ export function Relations({ api, table, id, onOpen }: RelationsProps) {
     setRelations(null);
     setError(null);
     setSelected(null);
-    api.relations(table, id).then(
+    apiRef.current.relations(table, id).then(
       (r) => {
         if (cancelled) return;
         setRelations(r);
@@ -28,13 +31,9 @@ export function Relations({ api, table, id, onOpen }: RelationsProps) {
       (e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { cancelled = true; };
-  }, [api, table, id]);
+  }, [apiRef, table, id]);
 
   const current = relations?.find((r) => r.direction === 'CHILDREN' && r.linkId === selected);
-  const loadChildren = useCallback(
-    (p: number) => api.children(table, id, selected ?? '', p),
-    [api, table, id, selected],
-  );
 
   if (error) return <p role="alert">{error}</p>;
   if (!relations) return <p>Chargement…</p>;
@@ -64,7 +63,7 @@ export function Relations({ api, table, id, onOpen }: RelationsProps) {
       )}
       {current && (
         <div role="tabpanel">
-          <ObjectList key={current.linkId} table={current.table} page={loadChildren} onOpen={onOpen} />
+          <ObjectList key={current.linkId} table={current.table} api={api} children={{ parentTable: table, parentId: id, linkId: current.linkId }} onOpen={onOpen} />
         </div>
       )}
     </section>
