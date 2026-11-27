@@ -1,0 +1,141 @@
+package fr.portailgen.api;
+
+import fr.portailgen.api.dto.LinkRef;
+import fr.portailgen.api.dto.RowSummary;
+import fr.portailgen.api.dto.SearchGroup;
+import fr.portailgen.api.dto.SearchResponse;
+import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaTable;
+import fr.portailgen.core.search.SearchNormalizer;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Recherche parallèle dans tous les objets interrogeables, avec un délai global borné (mesuré dès la soumission). */
+public class SearchService implements AutoCloseable {
+
+  private static final Logger LOG = LoggerFactory.getLogger(SearchService.class);
+  private static final int THREADS = 4;
+  static final int MAX_TERMS = 10;
+
+  private final MetaModel model;
+  private final RowRepository repo;
+  private final TablePages pages;
+  private final Duration perTableTimeout;
+  private final ExecutorService executor;
+
+  public SearchService(MetaModel model, RowRepository repo, TablePages pages, Duration perTableTimeout) {
+    this.model = model;
+    this.repo = repo;
+    this.pages = pages;
+    this.perTableTimeout = perTableTimeout;
+    this.executor = Executors.newFixedThreadPool(THREADS, r -> {
+      Thread t = new Thread(r, "portail-recherche");
+      t.setDaemon(true);
+      return t;
+    });
+  }
+
+  /** Arrêt de l'exécuteur à la fermeture du contexte (Spring déduit la méthode close des beans AutoCloseable). */
+  @Override
+  public void close() {
+    executor.shutdownNow();
+  }
+
+  private record Hit(MetaTable table, Page<Map<String, Object>> page, boolean incomplete) {
+  }
+
+  /** q déjà validé (au moins 2 caractères après trim) ; perType déjà borné. */
+  public SearchResponse search(String q, int perType) {
+    String query = q.trim();
+    List<String> terms = Arrays.stream(query.split("\\s+")).filter(s -> !s.isEmpty()).limit(MAX_TERMS).toList();
+    List<MetaTable> tables = model.tables().stream().filter(t -> !t.searchColumns().isEmpty()).toList();
+
+    long deadline = System.nanoTime() + perTableTimeout.toNanos();
+    List<Future<Page<Map<String, Object>>>> futures = new ArrayList<>();
+    for (MetaTable t : tables) {
+      futures.add(executor.submit(() -> repo.search(t.name(), terms, 0, perType)));
+    }
+
+    List<Hit> hits = new ArrayList<>();
+    for (int i = 0; i < tables.size(); i++) {
+      MetaTable t = tables.get(i);
+      Future<Page<Map<String, Object>>> f = futures.get(i);
+      try {
+        hits.add(new Hit(t, f.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS), false));
+      } catch (TimeoutException e) {
+        f.cancel(true);
+        LOG.warn("Recherche trop lente sur la table {} : résultats incomplets", t.name());
+        hits.add(new Hit(t, null, true));
+      } catch (ExecutionException e) {
+        LOG.warn("Recherche impossible sur la table {} : {}", t.name(), String.valueOf(e.getCause()));
+        hits.add(new Hit(t, null, true));
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        futures.forEach(x -> x.cancel(true));
+        hits.add(new Hit(t, null, true));
+      }
+    }
+
+    String central = model.centralTable();
+    List<Hit> kept = hits.stream().filter(h -> h.incomplete() || h.page().total() > 0)
+        .sorted(Comparator.comparing((Hit h) -> !h.table().name().equals(central))
+            .thenComparing(h -> h.table().label(), String.CASE_INSENSITIVE_ORDER))
+        .toList();
+
+    List<SearchGroup> groups = new ArrayList<>();
+    for (Hit h : kept) {
+      if (h.incomplete()) {
+        groups.add(new SearchGroup(h.table().name(), h.table().label(), 0, true, pages.columns(h.table()),
+            List.of()));
+      } else {
+        List<RowSummary> items = h.page().items().stream().map(r -> pages.summary(h.table(), r)).toList();
+        groups.add(new SearchGroup(h.table().name(), h.table().label(), h.page().total(), false,
+            pages.columns(h.table()), items));
+      }
+    }
+    return new SearchResponse(query, groups, kept.stream().anyMatch(Hit::incomplete) ? null : direct(kept, query));
+  }
+
+  /** Ligne unique au total, sinon unique ligne dont la clé à une seule colonne égale la saisie normalisée. */
+  private static LinkRef direct(List<Hit> hits, String query) {
+    long total = hits.stream().mapToLong(h -> h.page().total()).sum();
+    if (total == 1) {
+      for (Hit h : hits) {
+        if (!h.page().items().isEmpty() && !h.table().primaryKey().isEmpty()) {
+          return new LinkRef(h.table().name(), TablePages.idOf(h.table(), h.page().items().get(0)));
+        }
+      }
+      return null;
+    }
+    String wanted = SearchNormalizer.normalize(query);
+    LinkRef found = null;
+    for (Hit h : hits) {
+      MetaTable t = h.table();
+      if (t.primaryKey().size() != 1) {
+        continue;
+      }
+      for (Map<String, Object> row : h.page().items()) {
+        Object v = TablePages.json(row.get(t.primaryKey().get(0)));
+        if (v != null && SearchNormalizer.normalize(v.toString()).equals(wanted)) {
+          if (found != null) {
+            return null;
+          }
+          found = new LinkRef(t.name(), TablePages.idOf(t, row));
+        }
+      }
+    }
+    return found;
+  }
+}

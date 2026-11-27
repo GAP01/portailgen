@@ -30,6 +30,16 @@ public class PortailAutoConfiguration {
   }
 
   @Bean
+  SearchService portailSearchService(MetaModel model, RowRepository repo, TablePages pages) {
+    return new SearchService(model, repo, pages, java.time.Duration.ofMillis(1500));
+  }
+
+  @Bean
+  RechercheController portailRechercheController(SearchService service) {
+    return new RechercheController(service);
+  }
+
+  @Bean
   ObjetsController portailObjetsController(MetaModel model, RowRepository repo, TablePages pages) {
     return new ObjetsController(model, repo, pages);
   }
