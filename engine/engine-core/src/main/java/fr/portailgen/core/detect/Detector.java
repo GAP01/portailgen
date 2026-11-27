@@ -12,8 +12,10 @@ import fr.portailgen.core.raw.RawForeignKey;
 import fr.portailgen.core.raw.RawSchema;
 import fr.portailgen.core.raw.RawTable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -159,8 +161,50 @@ public final class Detector {
     if (display.isEmpty()) {
       display.addAll(t.primaryKey());
     }
-    return new MetaTable(t.name(), label(t.comment(), t.name()), cols, List.copyOf(t.primaryKey()),
+    MetaTable base = new MetaTable(t.name(), label(t.comment(), t.name()), cols, List.copyOf(t.primaryKey()),
         List.copyOf(display));
+    return new MetaTable(base.name(), base.label(), base.columns(), base.primaryKey(), base.displayColumns(),
+        defaultListColumns(base, linkCols), defaultSearchColumns(base), null);
+  }
+
+  /** Colonnes d'affichage, puis colonnes visibles hors liens et hors clé numérique technique ; 5 visées, 6 au plus. */
+  static List<String> defaultListColumns(MetaTable t, Set<String> linkCols) {
+    boolean keyIsDisplay = t.displayColumns().equals(t.primaryKey());
+    List<String> out = new ArrayList<>(t.displayColumns());
+    for (MetaColumn c : t.columns()) {
+      if (out.size() >= 5) {
+        break;
+      }
+      boolean technicalKey = c.type() == SqlType.INTEGER && t.primaryKey().contains(c.name()) && !keyIsDisplay;
+      if (!out.contains(c.name()) && !c.hidden() && !linkCols.contains(c.name()) && !technicalKey) {
+        out.add(c.name());
+      }
+    }
+    return List.copyOf(out.size() > 6 ? out.subList(0, 6) : out);
+  }
+
+  /** Clé primaire, colonnes d'affichage texte, puis colonnes texte au nom évocateur (NOM, PRENOM, NUM, REF, LIB). */
+  static List<String> defaultSearchColumns(MetaTable t) {
+    Set<String> out = new LinkedHashSet<>(t.primaryKey());
+    for (String d : t.displayColumns()) {
+      if (isText(t, d)) {
+        out.add(d);
+      }
+    }
+    for (MetaColumn c : t.columns()) {
+      if (isText(t, c.name()) && Arrays.stream(c.name().toUpperCase(Locale.ROOT).split("_"))
+          .anyMatch(SEARCH_SEGMENTS::contains)) {
+        out.add(c.name());
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  private static final Set<String> SEARCH_SEGMENTS = Set.of("NOM", "PRENOM", "NUM", "REF", "LIB");
+
+  private static boolean isText(MetaTable t, String column) {
+    return t.columns().stream().anyMatch(c -> c.name().equals(column)
+        && (c.type() == SqlType.STRING || c.type() == SqlType.TEXT));
   }
 
   private static String label(String comment, String name) {

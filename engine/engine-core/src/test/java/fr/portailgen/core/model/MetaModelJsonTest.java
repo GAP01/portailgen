@@ -20,6 +20,16 @@ class MetaModelJsonTest {
   }
 
   @Test
+  void roundTripListSearchColumnsAndBadge(@TempDir Path dir) {
+    var model = new MetaModel("test", List.of(new MetaTable("PERSONNE", "Personne",
+        List.of(new MetaColumn("NOM", "Nom", SqlType.STRING, "VARCHAR2", 10, null, null, true, false)),
+        List.of(), List.of("NOM"), List.of("NOM"), List.of("NOM"), new MetaBadge("NOM", "Nom {value}"))),
+        List.of(), "PERSONNE");
+    MetaModelJson.write(model, dir.resolve("m.json"));
+    assertThat(MetaModelJson.read(dir.resolve("m.json"))).isEqualTo(model);
+  }
+
+  @Test
   void linkId() {
     assertThat(MetaLink.idOf("BENEFICIAIRE", List.of("NUM_CTR"), "CONTRAT")).isEqualTo("BENEFICIAIRE(NUM_CTR)->CONTRAT");
     assertThat(MetaLink.idOf("CONTRAT", List.of("A", "B"), "PERSONNE")).isEqualTo("CONTRAT(A,B)->PERSONNE");

@@ -230,4 +230,34 @@ class DetectorTest {
     var r = run(List.of(personne(), contrat()), List.of());
     assertThat(r.model().table("CONTRAT").orElseThrow().displayColumns()).containsExactly("NUM_CTR");
   }
+
+  private static MetaModel demo() {
+    java.nio.file.Path ddl = java.nio.file.Path.of("../../clients/demo/ddl/historique_assurance_vie.sql");
+    return new Detector().detect(new fr.portailgen.core.ddl.OracleDdlReader().read(ddl), "demo").model();
+  }
+
+  @Test
+  void defaultListColumnsStartWithDisplayAndSkipLinkAndTechnicalKey() {
+    MetaTable p = demo().table("PERSONNE").orElseThrow();
+    assertThat(p.listColumns()).containsExactly("NOM", "PRENOM", "DT_NAISS", "DT_DECES");
+  }
+
+  @Test
+  void defaultListColumnsCappedAtSix() {
+    List<RawColumn> cols = new ArrayList<>();
+    for (int i = 0; i < 10; i++) {
+      cols.add(str("C" + i));
+    }
+    var r = run(List.of(table("T", cols, "C0")), List.of());
+    // C0 est la clé : display = C1, C2 ; liste complétée jusqu'à 5 colonnes.
+    assertThat(r.model().table("T").orElseThrow().listColumns()).hasSize(5).startsWith("C1", "C2");
+  }
+
+  @Test
+  void defaultSearchColumnsArePkDisplayAndNamedTextColumns() {
+    assertThat(demo().table("PERSONNE").orElseThrow().searchColumns())
+        .containsExactly("ID_PERSONNE", "NOM", "PRENOM");
+    assertThat(demo().table("CONTRAT").orElseThrow().searchColumns()).contains("NUM_CTR");
+    assertThat(demo().table("JOURNAL_EDITION").orElseThrow().searchColumns()).doesNotContain("DT_EDITION");
+  }
 }

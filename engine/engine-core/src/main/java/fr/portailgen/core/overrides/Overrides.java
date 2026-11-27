@@ -1,6 +1,7 @@
 package fr.portailgen.core.overrides;
 
 import fr.portailgen.core.model.LinkKind;
+import fr.portailgen.core.model.MetaBadge;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -21,7 +22,9 @@ public record Overrides(String centralTable, Map<String, TableOverride> tables,
     removedLinks = removedLinks == null ? List.of() : removedLinks;
   }
 
-  public record TableOverride(String label, List<String> displayColumns, Map<String, ColumnOverride> columns) {
+  /** Valeur null = non corrigé ; {@code searchColumns: []} exclut la table de la recherche. */
+  public record TableOverride(String label, List<String> displayColumns, Map<String, ColumnOverride> columns,
+      List<String> listColumns, List<String> searchColumns, MetaBadge badge) {
     public TableOverride {
       columns = columns == null ? Map.of() : columns;
     }

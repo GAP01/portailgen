@@ -2,6 +2,7 @@ package fr.portailgen.core.overrides;
 
 import fr.portailgen.core.detect.AnalysisReport;
 import fr.portailgen.core.model.LinkSource;
+import fr.portailgen.core.model.MetaBadge;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
@@ -82,17 +83,35 @@ public final class OverridesMerger {
         warnings.add("Correction ignorée : la colonne « " + t.name() + "." + cn + " » n'existe plus dans le modèle.");
       }
     }
-    List<String> display = t.displayColumns();
-    if (o.displayColumns() != null) {
-      List<String> unknown = o.displayColumns().stream()
-          .filter(d -> t.columns().stream().noneMatch(c -> c.name().equals(d))).toList();
-      if (unknown.isEmpty()) {
-        display = o.displayColumns();
+    List<String> display = knownColumns(t, o.displayColumns(), "colonnes d'affichage", warnings, t.displayColumns());
+    List<String> list = knownColumns(t, o.listColumns(), "colonnes de liste", warnings, t.listColumns());
+    List<String> search = knownColumns(t, o.searchColumns(), "colonnes de recherche", warnings, t.searchColumns());
+    MetaBadge badge = t.badge();
+    if (o.badge() != null) {
+      String col = o.badge().column();
+      if (col != null && hasColumn(t, col)) {
+        badge = o.badge();
       } else {
-        warnings.add("Correction ignorée : colonnes d'affichage inconnues pour « " + t.name() + " » : " + unknown + ".");
+        warnings.add("Correction ignorée : colonne de pastille inconnue pour « " + t.name() + " » : ["
+            + col + "].");
       }
     }
-    return new MetaTable(t.name(), o.label() != null ? o.label() : t.label(), cols, t.primaryKey(), display);
+    return new MetaTable(t.name(), o.label() != null ? o.label() : t.label(), cols, t.primaryKey(), display,
+        list, search, badge);
+  }
+
+  /** Applique la correction si toutes ses colonnes existent ; sinon garde la valeur détectée et avertit. */
+  private static List<String> knownColumns(MetaTable t, List<String> wanted, String what, List<String> warnings,
+      List<String> detected) {
+    if (wanted == null) {
+      return detected;
+    }
+    List<String> unknown = wanted.stream().filter(d -> !hasColumn(t, d)).toList();
+    if (unknown.isEmpty()) {
+      return wanted;
+    }
+    warnings.add("Correction ignorée : " + what + " inconnues pour « " + t.name() + " » : " + unknown + ".");
+    return detected;
   }
 
   private static Optional<MetaLink> buildExtra(MetaModel m, Overrides.ExtraLink e, List<String> warnings) {

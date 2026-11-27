@@ -1,7 +1,10 @@
 {
   "centralTable": "PERSONNE",
   "tables": {
-    "PERSONNE": { "label": "Personne" },
+    "PERSONNE": {
+      "label": "Personne",
+      "badge": { "column": "DT_DECES", "text": "Décédé le {value}" }
+    },
     "CONTRAT": {
       "label": "Contrat",
       "displayColumns": ["NUM_CTR"],

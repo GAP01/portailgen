@@ -32,7 +32,7 @@ class OverridesMergerTest {
   private static Overrides base() {
     return new Overrides("PERSONNE",
         Map.of("CONTRAT", new Overrides.TableOverride("Contrat X", List.of("DT_TERME"),
-            Map.of("DT_TERME", new Overrides.ColumnOverride("Date de terme", true)))),
+            Map.of("DT_TERME", new Overrides.ColumnOverride("Date de terme", true)), null, null, null)),
         Map.of("VERSEMENT(NUM_CTR)->CONTRAT", new Overrides.LinkOverride(LinkKind.COMPOSITION)),
         List.of(), List.of());
   }
@@ -103,9 +103,9 @@ class OverridesMergerTest {
   @Test
   void staleOverridesAreWarnings() {
     Overrides o = new Overrides("INCONNUE",
-        Map.of("ANCIENNE", new Overrides.TableOverride("X", null, null),
+        Map.of("ANCIENNE", new Overrides.TableOverride("X", null, null, null, null, null),
             "CONTRAT", new Overrides.TableOverride(null, null,
-                Map.of("X", new Overrides.ColumnOverride("Y", null)))),
+                Map.of("X", new Overrides.ColumnOverride("Y", null)), null, null, null)),
         Map.of("A(B)->C", new Overrides.LinkOverride(LinkKind.COMPOSITION)),
         List.of(), List.of());
     AnalysisReport r = new OverridesMerger().merge(detected(), o);
@@ -126,5 +126,42 @@ class OverridesMergerTest {
     assertThat(o.centralTable()).isEqualTo("PERSONNE");
     assertThat(o.links()).isEmpty();
     assertThat(o.removedLinks()).isEmpty();
+  }
+
+  private static Overrides tableOverride(Overrides.TableOverride to) {
+    return new Overrides(null, Map.of("PERSONNE", to), null, null, null);
+  }
+
+  @Test
+  void overridesListSearchColumnsAndBadge() {
+    var badge = new MetaBadge("ID", "Décédé le {value}");
+    var o = tableOverride(new Overrides.TableOverride(null, null, null, List.of("ID"), List.of(), badge));
+    AnalysisReport r = new OverridesMerger().merge(detected(), o);
+    MetaTable t = r.model().table("PERSONNE").orElseThrow();
+    assertThat(t.listColumns()).containsExactly("ID");
+    assertThat(t.searchColumns()).isEmpty();
+    assertThat(t.badge()).isEqualTo(badge);
+    assertThat(r.warnings()).containsExactly("avertissement initial");
+  }
+
+  @Test
+  void unknownColumnsInListSearchOrBadgeAreIgnoredWithWarning() {
+    var o = tableOverride(new Overrides.TableOverride(null, null, null, List.of("XX"), List.of("XX"),
+        new MetaBadge("XX", "{value}")));
+    AnalysisReport r = new OverridesMerger().merge(detected(), o);
+    MetaTable t = r.model().table("PERSONNE").orElseThrow();
+    assertThat(t.listColumns()).containsExactly("ID");
+    assertThat(t.searchColumns()).isEmpty();
+    assertThat(t.badge()).isNull();
+    assertThat(r.warnings().stream().filter(w -> w.contains("XX")).count()).isEqualTo(3);
+  }
+
+  @Test
+  void unknownKeyInTableOverrideIsRejected(@TempDir Path dir) throws Exception {
+    Path f = dir.resolve("o.json");
+    Files.writeString(f, "{\"tables\":{\"PERSONNE\":{\"listColums\":[]}}}");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> Overrides.read(f))
+        .isInstanceOf(tools.jackson.databind.exc.UnrecognizedPropertyException.class)
+        .hasMessageContaining("listColums");
   }
 }
