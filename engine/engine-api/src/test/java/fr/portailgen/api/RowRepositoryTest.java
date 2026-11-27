@@ -264,4 +264,23 @@ class RowRepositoryTest {
     assertThat(repo.countAll("PERSONNE"))
         .isEqualTo(jdbc.queryForObject("SELECT count(*) FROM \"PERSONNE\"", Long.class));
   }
+
+  @Test
+  void searchQueryTimeoutAbortsBlockedQuery() throws Exception {
+    var timed = new RowRepository(jdbc, model, null, java.time.Duration.ofMillis(500));
+    PGSimpleDataSource ds = new PGSimpleDataSource();
+    ds.setUrl(PG.getJdbcUrl());
+    ds.setUser(PG.getUsername());
+    ds.setPassword(PG.getPassword());
+    try (var lockConn = ds.getConnection()) {
+      lockConn.setAutoCommit(false);
+      lockConn.createStatement().execute("LOCK TABLE \"PERSONNE\" IN ACCESS EXCLUSIVE MODE");
+      long t0 = System.nanoTime();
+      assertThatThrownBy(() -> timed.search("PERSONNE", List.of("dupont"), 0, 5))
+          .isInstanceOf(org.springframework.dao.DataAccessException.class);
+      assertThat(java.time.Duration.ofNanos(System.nanoTime() - t0)).isLessThan(java.time.Duration.ofSeconds(10));
+      lockConn.rollback();
+    }
+    assertThat(timed.search("PERSONNE", List.of("dupont"), 0, 5)).isNotNull();
+  }
 }

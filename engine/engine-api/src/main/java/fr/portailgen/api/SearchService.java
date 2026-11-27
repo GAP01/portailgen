@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -69,23 +70,32 @@ public class SearchService implements AutoCloseable {
     }
 
     List<Hit> hits = new ArrayList<>();
+    boolean interrupted = false;
     for (int i = 0; i < tables.size(); i++) {
       MetaTable t = tables.get(i);
       Future<Page<Map<String, Object>>> f = futures.get(i);
+      if (interrupted) {
+        f.cancel(true);
+        hits.add(new Hit(t, null, true));
+        continue;
+      }
       try {
         hits.add(new Hit(t, f.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS), false));
       } catch (TimeoutException e) {
         f.cancel(true);
         LOG.warn("Recherche trop lente sur la table {} : résultats incomplets", t.name());
         hits.add(new Hit(t, null, true));
-      } catch (ExecutionException e) {
+      } catch (ExecutionException | CancellationException e) {
         LOG.warn("Recherche impossible sur la table {} : {}", t.name(), String.valueOf(e.getCause()));
         hits.add(new Hit(t, null, true));
       } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        futures.forEach(x -> x.cancel(true));
+        interrupted = true;
+        f.cancel(true);
         hits.add(new Hit(t, null, true));
       }
+    }
+    if (interrupted) {
+      Thread.currentThread().interrupt();
     }
 
     String central = model.centralTable();

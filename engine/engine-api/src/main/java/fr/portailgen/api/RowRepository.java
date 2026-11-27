@@ -20,6 +20,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class RowRepository {
 
   private final JdbcTemplate jdbc;
+  /** Exécute les requêtes de recherche ; porte un délai d'exécution JDBC si demandé (sinon = jdbc). */
+  private final JdbcTemplate searchJdbc;
   private final MetaModel model;
   private final SqlBuilder sql;
 
@@ -29,7 +31,22 @@ public final class RowRepository {
 
   /** schema : schéma PostgreSQL qualifiant les tables (null = schéma par défaut de la connexion). */
   public RowRepository(JdbcTemplate jdbc, MetaModel model, String schema) {
+    this(jdbc, model, schema, null);
+  }
+
+  /**
+   * searchTimeout : délai d'exécution JDBC (arrondi à la seconde supérieure, minimum 1 s) appliqué aux seules requêtes
+   * de recherche, pour que le serveur abandonne une requête lente dont le client a cessé d'attendre ; null = aucun.
+   */
+  public RowRepository(JdbcTemplate jdbc, MetaModel model, String schema, java.time.Duration searchTimeout) {
     this.jdbc = jdbc;
+    if (searchTimeout == null || jdbc.getDataSource() == null) {
+      this.searchJdbc = jdbc;
+    } else {
+      JdbcTemplate t = new JdbcTemplate(jdbc.getDataSource());
+      t.setQueryTimeout((int) Math.max(1, (searchTimeout.toMillis() + 999) / 1000));
+      this.searchJdbc = t;
+    }
     this.model = model;
     this.sql = new SqlBuilder(model, schema);
   }
@@ -142,10 +159,10 @@ public final class RowRepository {
       return new Page<>(List.of(), page, size, 0);
     }
     var clause = sql.searchClause(t, clean, String.join(" ", clean));
-    Long total = jdbc.queryForObject(sql.countSearch(t, clause).sql(), Long.class, clause.params().toArray());
+    Long total = searchJdbc.queryForObject(sql.countSearch(t, clause).sql(), Long.class, clause.params().toArray());
     List<Object> params = new ArrayList<>(clause.params());
     params.addAll(clause.rankParams());
-    var items = jdbc.query(sql.selectSearchPage(t, clause).sql(), (rs, i) -> mapRow(t, rs),
+    var items = searchJdbc.query(sql.selectSearchPage(t, clause).sql(), (rs, i) -> mapRow(t, rs),
         withPaging(params, page, size));
     return new Page<>(items, page, size, total == null ? 0 : total);
   }

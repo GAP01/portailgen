@@ -156,12 +156,14 @@ class RechercheControllerTest {
 
   @Test
   void parTypeIsClamped() throws Exception {
-    mvc.perform(get("/api/v1/recherche").param("q", "a%").param("parType", "500"))
+    mvc.perform(get("/api/v1/recherche").param("q", "ar").param("parType", "500"))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.groups[?(@.items.length() > 0)]").isNotEmpty())
         .andExpect(jsonPath("$.groups[*].items.length()").value(org.hamcrest.Matchers.everyItem(
             org.hamcrest.Matchers.lessThanOrEqualTo(20))));
     // une recherche à fort volume : le défaut est 5
     mvc.perform(get("/api/v1/recherche").param("q", "ar"))
+        .andExpect(jsonPath("$.groups[?(@.items.length() > 0)]").isNotEmpty())
         .andExpect(jsonPath("$.groups[*].items.length()").value(org.hamcrest.Matchers.everyItem(
             org.hamcrest.Matchers.lessThanOrEqualTo(5))));
   }
@@ -226,6 +228,22 @@ class RechercheControllerTest {
     try (SearchService svc = new SearchService(model, mockRepo, pages, Duration.ofSeconds(2))) {
       SearchResponse r = svc.search("a1 b2 c3 d4 e5 f6 g7 h8 i9 j10 k11 l12", 5);
       assertThat(r.groups()).isEmpty();
+    }
+  }
+
+  @Test
+  void interruptedCallerGetsIncompleteGroupsNotAnError() {
+    RowRepository slow = mock(RowRepository.class);
+    when(slow.search(anyString(), anyList(), anyInt(), anyInt())).thenAnswer(inv -> {
+      Thread.sleep(30_000);
+      return new Page<>(List.of(), 0, 5, 0);
+    });
+    try (SearchService svc = new SearchService(model, slow, pages, Duration.ofSeconds(10))) {
+      Thread.currentThread().interrupt();
+      SearchResponse r = svc.search("dupont", 5);
+      assertThat(Thread.interrupted()).as("indicateur d'interruption restauré").isTrue();
+      assertThat(r.groups()).isNotEmpty().allMatch(g -> g.incomplete() && g.items().isEmpty());
+      assertThat(r.direct()).isNull();
     }
   }
 }
