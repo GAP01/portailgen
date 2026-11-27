@@ -9,7 +9,7 @@ import picocli.CommandLine.Command;
 /** Point d'entrée : {@code portail-cli analyse ...} et {@code portail-cli seed ...}. */
 @Command(name = "portail-cli", mixinStandardHelpOptions = true,
     description = "Outils en ligne de commande du générateur de portail",
-    subcommands = {AnalyseCommand.class, SeedCommand.class})
+    subcommands = {AnalyseCommand.class, SeedCommand.class, IndexScriptCommand.class})
 public final class PortailCli {
 
   public static void main(String[] args) {
