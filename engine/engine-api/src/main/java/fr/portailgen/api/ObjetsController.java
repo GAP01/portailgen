@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -36,15 +39,33 @@ public class ObjetsController {
   private static final int DEFAULT_SIZE = 20;
   private static final int MAX_SIZE = 100;
 
+  private static final Logger LOG = LoggerFactory.getLogger(ObjetsController.class);
+
   private final MetaModel model;
   private final RowRepository repo;
   private final TablePages pages;
   private final Map<String, Long> counts = new ConcurrentHashMap<>();
 
-  public ObjetsController(MetaModel model, RowRepository repo) {
+  public ObjetsController(MetaModel model, RowRepository repo, TablePages pages) {
     this.model = model;
     this.repo = repo;
-    this.pages = new TablePages(model);
+    this.pages = pages;
+  }
+
+  /** Nombre de lignes mis en cache ; null si le comptage échoue (l'échec n'est pas mis en cache). */
+  private Long count(String table) {
+    Long cached = counts.get(table);
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      long n = repo.countAll(table);
+      counts.put(table, n);
+      return n;
+    } catch (DataAccessException e) {
+      LOG.warn("Comptage impossible pour la table {} : {}", table, e.getMessage());
+      return null;
+    }
   }
 
   @ExceptionHandler(UnknownObjectException.class)
@@ -81,7 +102,7 @@ public class ObjetsController {
     String central = model.centralTable();
     return model.tables().stream()
         .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(central), !t.primaryKey().isEmpty(),
-            counts.computeIfAbsent(t.name(), repo::countAll)))
+            count(t.name())))
         .sorted(Comparator.comparing(ObjectSummary::central).reversed()
             .thenComparing(ObjectSummary::label, String.CASE_INSENSITIVE_ORDER))
         .toList();

@@ -209,14 +209,16 @@ class RowRepositoryTest {
   @Test
   void searchIgnoresCaseAndAccents() {
     insertPerson(800002, "MARTIN", "Héloïse");
+    insertPerson(800005, "DURAND", "Eloisette");
     try {
+      assertThat(ids(repo.search("PERSONNE", List.of("Éloïset"), 0, 20))).containsExactly(800005L);
       assertThat(fr.portailgen.core.search.SearchNormalizer.normalize("Héloïse")).isEqualTo("heloise");
       assertThat(ids(repo.search("PERSONNE", List.of("HELOISE"), 0, 20))).containsExactly(800002L);
       assertThat(ids(repo.search("PERSONNE", List.of("héloïse"), 0, 20))).containsExactly(800002L);
       assertThat(ids(repo.search("PERSONNE", List.of("HÉLOÏSE"), 0, 20))).containsExactly(800002L);
       assertThat(ids(repo.search("PERSONNE", List.of("martin", "heloise"), 0, 20))).containsExactly(800002L);
     } finally {
-      deletePersons(800002);
+      deletePersons(800002, 800005);
     }
   }
 

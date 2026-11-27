@@ -25,7 +25,12 @@ public class PortailAutoConfiguration {
   }
 
   @Bean
-  ObjetsController portailObjetsController(MetaModel model, RowRepository repo) {
-    return new ObjetsController(model, repo);
+  TablePages portailTablePages(MetaModel model) {
+    return new TablePages(model);
+  }
+
+  @Bean
+  ObjetsController portailObjetsController(MetaModel model, RowRepository repo, TablePages pages) {
+    return new ObjetsController(model, repo, pages);
   }
 }

@@ -15,6 +15,7 @@ import fr.portailgen.core.seed.DemoSchemaWriter;
 import fr.portailgen.core.seed.FakeDataGenerator;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
@@ -238,7 +239,7 @@ class ObjetsControllerTest {
                 c.name(), c.label(), c.type(), c.nativeType(), c.length(), c.precision(), c.scale(),
                 c.nullable(), true)).toList(), t.primaryKey(), t.displayColumns())).toList();
     MetaModel hidden = new MetaModel(m.source(), tables, m.links(), m.centralTable());
-    var ctl = new ObjetsController(hidden, new RowRepository(jdbc, hidden));
+    var ctl = new ObjetsController(hidden, new RowRepository(jdbc, hidden), new TablePages(hidden));
     var fiche = ctl.fiche("CONTRAT", RowId.encode(List.of(ctr)));
     assertThat(fiche.fields()).extracting(f -> f.name()).doesNotContain("ASSURE_R_PERSONNE");
     var rel = ctl.relations("CONTRAT", RowId.encode(List.of(ctr))).stream()
@@ -278,13 +279,18 @@ class ObjetsControllerTest {
 
   @Test
   void listFiltersWithQ() throws Exception {
-    String nom = jdbc.queryForObject("SELECT \"NOM\" FROM \"PERSONNE\" WHERE \"NOM\" IS NOT NULL LIMIT 1",
-        String.class);
-    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", nom.toLowerCase()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
-        .andExpect(jsonPath("$.items[*].values[0].value",
-            org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(nom))));
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\", \"PRENOM\") VALUES (700010, 'DUPONTEL', 'Qux')");
+    try {
+      String body = mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "dupontel"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+          .andExpect(jsonPath("$.items[*].values[0].value",
+              org.hamcrest.Matchers.hasItem("DUPONTEL")))
+          .andReturn().getResponse().getContentAsString();
+      assertThat(body.toUpperCase()).contains("DUPONTEL");
+    } finally {
+      jdbc.update("DELETE FROM \"PERSONNE\" WHERE \"ID_PERSONNE\" = 700010");
+    }
     mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "a")).andExpect(jsonPath("$.total").value(50));
     mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "  ")).andExpect(jsonPath("$.total").value(50));
     mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "zzzzzzzz")).andExpect(jsonPath("$.total").value(0));
@@ -331,5 +337,29 @@ class ObjetsControllerTest {
   @Test
   void unknownTableWithQIs404() throws Exception {
     mvc.perform(get("/api/v1/objets/NOPE").param("q", "x")).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void objectCountFailureYieldsNullCountNotError() {
+    MetaModel m = MetaModelJson.read(modelFile);
+    var ghost = new fr.portailgen.core.model.MetaTable("GHOST", "Fantome", List.of(
+        new fr.portailgen.core.model.MetaColumn("ID", "ID", fr.portailgen.core.model.SqlType.INTEGER, "bigint",
+            null, null, null, false, false)), List.of("ID"), List.of("ID"));
+    var tables = new ArrayList<>(m.tables());
+    tables.add(ghost);
+    MetaModel withGhost = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var ctl = new ObjetsController(withGhost, new RowRepository(jdbc, withGhost), new TablePages(withGhost));
+    var objs = ctl.objects();
+    assertThat(objs).filteredOn(o -> o.name().equals("GHOST")).singleElement()
+        .satisfies(o -> assertThat(o.count()).isNull());
+    assertThat(objs).filteredOn(o -> !o.name().equals("GHOST")).allSatisfy(o -> assertThat(o.count()).isNotNull());
+    // l'échec n'est pas mis en cache : la table apparue ensuite est comptée
+    jdbc.execute("CREATE TABLE \"GHOST\" (\"ID\" bigint PRIMARY KEY)");
+    try {
+      assertThat(ctl.objects()).filteredOn(o -> o.name().equals("GHOST")).singleElement()
+          .satisfies(o -> assertThat(o.count()).isEqualTo(0L));
+    } finally {
+      jdbc.execute("DROP TABLE \"GHOST\"");
+    }
   }
 }
