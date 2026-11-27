@@ -6,7 +6,11 @@ import fr.portailgen.core.model.MetaModel;
 import fr.portailgen.core.model.MetaTable;
 import fr.portailgen.core.model.SqlType;
 import fr.portailgen.core.search.SearchNormalizer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -17,6 +21,7 @@ public final class IndexScriptWriter {
 
   public String write(MetaModel model, String schema) {
     StringBuilder sb = new StringBuilder();
+    Set<String> seen = new HashSet<>();
     sb.append("-- Script à remettre au DBA : index recommandés pour le portail.\n");
     sb.append("-- Généré par portailgen (index-script) ; jamais exécuté par l'outil.\n");
     sb.append("-- Les index accélèrent la navigation entre objets liés et la recherche ;\n");
@@ -26,6 +31,9 @@ public final class IndexScriptWriter {
     for (MetaLink l : model.links()) {
       Optional<MetaTable> from = model.table(l.fromTable());
       if (from.isEmpty() || isPrimaryKeyPrefix(from.get(), l.fromColumns())) {
+        continue;
+      }
+      if (!seen.add(l.fromTable() + "(" + String.join(",", l.fromColumns()) + ")")) {
         continue;
       }
       String name = indexName(l.fromTable() + "_" + String.join("_", l.fromColumns()));
@@ -68,9 +76,40 @@ public final class IndexScriptWriter {
     return false;
   }
 
-  private static String indexName(String core) {
+  /** Nom d'index limité à 63 octets UTF-8 ; si tronqué, un hash du nom complet évite les collisions. */
+  static String indexName(String core) {
     String n = "ix_" + core;
-    return n.length() <= MAX_NAME ? n : n.substring(0, MAX_NAME);
+    if (n.getBytes(StandardCharsets.UTF_8).length <= MAX_NAME) {
+      return n;
+    }
+    String suffix = "_" + hash8(n);
+    StringBuilder sb = new StringBuilder();
+    int bytes = suffix.length();
+    for (int i = 0; i < n.length(); ) {
+      int cp = n.codePointAt(i);
+      String ch = new String(Character.toChars(cp));
+      int b = ch.getBytes(StandardCharsets.UTF_8).length;
+      if (bytes + b > MAX_NAME) {
+        break;
+      }
+      sb.append(ch);
+      bytes += b;
+      i += Character.charCount(cp);
+    }
+    return sb + suffix;
+  }
+
+  private static String hash8(String s) {
+    try {
+      byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+      StringBuilder h = new StringBuilder();
+      for (int i = 0; i < 4; i++) {
+        h.append(String.format("%02x", d[i]));
+      }
+      return h.toString();
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static String qualified(String schema, String table) {

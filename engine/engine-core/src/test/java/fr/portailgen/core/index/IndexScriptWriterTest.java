@@ -58,14 +58,33 @@ class IndexScriptWriterTest {
   }
 
   @Test
-  void longNamesAreTruncatedTo63() {
-    String longCol = "C".repeat(70);
-    MetaTable t = new MetaTable("T", "T", List.of(col("ID", SqlType.INTEGER), col(longCol, SqlType.INTEGER)),
+  void longNamesStayWithin63BytesAndStayDistinct() {
+    String c1 = "C".repeat(60) + "A";
+    String c2 = "C".repeat(60) + "B";
+    MetaTable t = new MetaTable("T", "T", List.of(col("ID", SqlType.INTEGER), col(c1, SqlType.INTEGER),
+        col(c2, SqlType.INTEGER)), List.of("ID"), List.of("ID"));
+    List<MetaLink> links = List.of(
+        new MetaLink("T(" + c1 + ")->T", "T", List.of(c1), "T", List.of("ID"), LinkKind.REFERENCE,
+            LinkSource.MANUAL, 1),
+        new MetaLink("T(" + c2 + ")->T", "T", List.of(c2), "T", List.of("ID"), LinkKind.REFERENCE,
+            LinkSource.MANUAL, 1));
+    String sql = new IndexScriptWriter().write(new MetaModel("x", List.of(t), links, "T"), null);
+    List<String> names = sql.lines().filter(l -> l.startsWith("CREATE INDEX"))
+        .map(l -> l.substring(l.indexOf('"') + 1, l.indexOf('"', l.indexOf('"') + 1))).toList();
+    assertThat(names).hasSize(2).doesNotHaveDuplicates();
+    assertThat(names).allSatisfy(n -> assertThat(n.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+        .isLessThanOrEqualTo(63));
+  }
+
+  @Test
+  void duplicateLinkColumnsEmitOneIndex() {
+    MetaTable t = new MetaTable("T", "T", List.of(col("ID", SqlType.INTEGER), col("R", SqlType.INTEGER)),
         List.of("ID"), List.of("ID"));
-    MetaLink l = new MetaLink("T(" + longCol + ")->T", "T", List.of(longCol), "T", List.of("ID"),
-        LinkKind.REFERENCE, LinkSource.MANUAL, 1);
-    String sql = new IndexScriptWriter().write(new MetaModel("x", List.of(t), List.of(l), "T"), null);
-    assertThat(sql).contains("\"ix_T_" + "C".repeat(63 - 5) + "\"");
+    List<MetaLink> links = List.of(
+        new MetaLink("T(R)->A", "T", List.of("R"), "A", List.of("ID"), LinkKind.REFERENCE, LinkSource.MANUAL, 1),
+        new MetaLink("T(R)->B", "T", List.of("R"), "B", List.of("ID"), LinkKind.REFERENCE, LinkSource.MANUAL, 1));
+    String sql = new IndexScriptWriter().write(new MetaModel("x", List.of(t), links, "T"), null);
+    assertThat(sql.lines().filter(l -> l.startsWith("CREATE INDEX"))).hasSize(1);
   }
 
   @Test
