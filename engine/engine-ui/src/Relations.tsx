@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLatest } from './useLatest';
 import type { Api, RelationInfo } from './api';
-import { ObjectList } from './ObjectList';
+import { ChildrenList } from './ChildrenList';
 
 export interface RelationsProps {
   /** Create once (module level or useMemo); its identity is ignored, only table/id trigger refetch. */
@@ -69,7 +69,7 @@ export function Relations({ api, table, id, onOpen }: RelationsProps) {
       )}
       {current && (
         <div role="tabpanel">
-          <ObjectList key={current.linkId} table={current.table} api={api} children={{ parentTable: table, parentId: id, linkId: current.linkId }} onOpen={onOpen} />
+          <ChildrenList key={current.linkId} table={current.table} api={api} parentTable={table} parentId={id} linkId={current.linkId} onOpen={onOpen} />
         </div>
       )}
     </section>

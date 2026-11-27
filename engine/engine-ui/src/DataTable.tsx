@@ -15,8 +15,7 @@ export interface DataTableProps {
 export function DataTable({ columns, rows, table, openable, onOpen, highlight }: DataTableProps) {
   const cellContent = (row: RowSummary, cell: Cell | undefined, col: ColumnInfo, first: boolean) => {
     const text = formatValue({ type: col.type, value: cell?.value ?? null });
-    if (text === EMPTY) return text;
-    const content = highlight ? <Highlight text={text} terms={highlight} /> : text;
+    const content = text === EMPTY || !highlight ? text : <Highlight text={text} terms={highlight} />;
     if (first && openable && row.id !== null) {
       const id = row.id;
       return <button type="button" className="pg-link" onClick={() => onOpen(table, id)}>{content}</button>;

@@ -18,10 +18,10 @@ test('Relations : onglets avec compteurs', async () => {
       { linkId: L2, direction: 'CHILDREN', table: 'AVENANT', label: 'Avenants', kind: 'COMPOSITION', count: 0, id: null },
     ],
     ['/objets/CONTRAT/1/relations/' + encodeURIComponent(L1) + '?page=0&size=20']: {
-      items: [{ id: 'V1', display: 'Versement 1' }], page: 0, size: 20, total: 142,
+      columns: [{ name: 'N', label: 'N', type: 'STRING' }], items: [{ id: 'V1', display: 'Versement 1', values: [{ value: 'Versement 1', link: null }] }], page: 0, size: 20, total: 142,
     },
     ['/objets/CONTRAT/1/relations/' + encodeURIComponent(L2) + '?page=0&size=20']: {
-      items: [], page: 0, size: 20, total: 0,
+      columns: [], items: [], page: 0, size: 20, total: 0,
     },
   });
   const onOpen = vi.fn();

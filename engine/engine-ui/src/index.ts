@@ -1,5 +1,7 @@
 export * from './api';
-export { ObjectList, type ObjectListProps } from './ObjectList';
+export { Home, type HomeProps } from './Home';
+export { SearchResults, type SearchResultsProps } from './SearchResults';
+export { TableView, type TableViewProps } from './TableView';
 export { Fiche, type FicheProps } from './Fiche';
 export { Relations, type RelationsProps } from './Relations';
 export { formatValue, formatBadge, formatCount } from './format';

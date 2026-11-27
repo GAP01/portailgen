@@ -42,3 +42,15 @@ test('DataTable surligne les termes', () => {
   expect(marks).toEqual(['DUP', 'Hélèn']);
   expect(container.querySelector('button')?.textContent).toBe('DUPONT');
 });
+
+test('DataTable : première cellule vide mais ligne ouvrable → bouton « — » ; lien vide reste cliquable', () => {
+  const onOpen = vi.fn();
+  const r: RowSummary[] = [{ id: 'i9', display: '', values: [{ value: null, link: null }, { value: null, link: null }, { value: null, link: { table: 'ADRESSE', id: 'a9' } }] }];
+  render(<DataTable columns={columns} rows={r} table="PERSONNE" openable onOpen={onOpen} />);
+  const buttons = screen.getAllByRole('button', { name: '—' });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons[0]);
+  expect(onOpen).toHaveBeenCalledWith('PERSONNE', 'i9');
+  fireEvent.click(buttons[1]);
+  expect(onOpen).toHaveBeenCalledWith('ADRESSE', 'a9');
+});

@@ -5,16 +5,20 @@ import { stubFetch } from './testUtils';
 
 const L = 'PERSONNE(ID)>CONTRAT(PERSONNE_ID)';
 const fiche = (table: string, tableLabel: string, id: string, display: string, fields: unknown[] = []) =>
-  ({ table, tableLabel, id, display, fields });
+  ({ table, tableLabel, id, display, fields, badge: null });
 const link = (name: string, label: string, table: string, id: string, value: string) =>
   ({ name, label, type: 'STRING', value, link: { table, id } });
-const page = (items: { id: string; display: string }[]) => ({ items, page: 0, size: 20, total: items.length });
+const page = (items: { id: string; display: string }[]) => ({
+  columns: [{ name: 'NOM', label: 'Nom', type: 'STRING' }],
+  items: items.map((i) => ({ ...i, values: [{ value: i.display, link: null }] })),
+  page: 0, size: 20, total: items.length,
+});
 
 function routes() {
   return {
     '/objets': [
-      { name: 'CONTRAT', label: 'Contrats', central: false, openable: true },
-      { name: 'PERSONNE', label: 'Personnes', central: true, openable: true },
+      { name: 'CONTRAT', label: 'Contrats', central: false, openable: true, count: 5 },
+      { name: 'PERSONNE', label: 'Personnes', central: true, openable: true, count: 2 },
     ],
     '/objets/PERSONNE?page=0&size=20': page([{ id: '1', display: 'Personne A' }, { id: '2', display: 'Personne B' }]),
     '/objets/PERSONNE/1': fiche('PERSONNE', 'Personne', '1', 'Personne A'),
@@ -37,15 +41,35 @@ const trail = () =>
     .getAllByRole('listitem')
     .map((li) => li.textContent);
 
-beforeEach(() => { sessionStorage.clear(); window.location.hash = ''; });
+beforeEach(() => { sessionStorage.clear(); window.location.hash = '#/t/PERSONNE'; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-test("l'accueil liste l'objet central", async () => {
+test('en-tête absent à l’accueil, présent ailleurs ; titre personnalisé', async () => {
   stubFetch(routes());
+  window.location.hash = '';
+  const { container } = render(<PortailApp apiBaseUrl="/api/v1" title="Mon portail" />);
+  expect(container.querySelector('.pg-app')).toBeTruthy();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Mon portail' })).toBeTruthy();
+  expect(container.querySelector('header.pg-header')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: /Personnes/ }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Personnes' })).toBeTruthy();
+  const header = container.querySelector('header.pg-header') as HTMLElement;
+  expect(within(header).getByRole('button', { name: 'Mon portail' })).toBeTruthy();
+});
+
+test('la recherche de l’en-tête mène aux résultats', async () => {
+  stubFetch({
+    ...routes(),
+    '/recherche?q=dupont': { q: 'dupont', direct: null, groups: [{ table: 'PERSONNE', label: 'Personnes', total: 1, incomplete: false, columns: [{ name: 'NOM', label: 'Nom', type: 'STRING' }], items: [{ id: '1', display: 'Dupont', values: [{ value: 'Dupont', link: null }] }] }] },
+  });
   render(<PortailApp apiBaseUrl="/api/v1" />);
-  expect(await screen.findByRole('heading', { name: 'Personnes' })).toBeTruthy();
-  expect(await screen.findByRole('button', { name: 'Personne A' })).toBeTruthy();
-  expect(trail()).toEqual(['Accueil']);
+  await screen.findByRole('button', { name: 'Personne A' });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'dupont' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Rechercher' }));
+  expect(await screen.findByRole('heading', { level: 2, name: /Personnes/ })).toBeTruthy();
+  expect(window.location.hash).toBe('#/recherche?q=dupont');
+  fireEvent.click(screen.getByRole('button', { name: 'Dupont' }));
+  await screen.findByRole('heading', { name: 'Personne A' });
 });
 
 test("le fil s'allonge puis se tronque", async () => {
@@ -81,9 +105,9 @@ test('Accueil vide le fil', async () => {
   render(<PortailApp apiBaseUrl="/api/v1" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Personne A' }));
   await screen.findByRole('heading', { name: 'Personne A' });
-  fireEvent.click(screen.getByRole('button', { name: 'Accueil' }));
-  await screen.findByRole('heading', { name: 'Personnes' });
-  expect(trail()).toEqual(['Accueil']);
+  fireEvent.click(within(screen.getByRole('navigation', { name: "Fil d'Ariane" })).getByRole('button', { name: 'Accueil' }));
+  await screen.findByRole('heading', { name: 'Portail historique' });
+  expect(JSON.parse(sessionStorage.getItem('portailgen.trail') ?? '[]')).toEqual([]);
 });
 
 test('le fil survit à un rechargement (sessionStorage)', async () => {
