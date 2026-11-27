@@ -1,0 +1,131 @@
+/* Thème du portail : variables --pg-* sur .pg-app, classes préfixées pg-. */
+.pg-app {
+  --pg-primary: #12a594;
+  --pg-primary-strong: #0b7a6d;
+  --pg-primary-soft: #e9f7f5;
+  --pg-header-bg: #0f1e3a;
+  --pg-bg: #f6f8fc;
+  --pg-surface: #fff;
+  --pg-text: #1c2433;
+  --pg-muted: #5d6a80;
+  --pg-border: #dfe4ee;
+  --pg-danger-soft: #fde8e8;
+  --pg-danger: #b42318;
+  --pg-radius: 10px;
+  --pg-font: "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  font-family: var(--pg-font);
+  font-size: 14px;
+  color: var(--pg-text);
+  background: var(--pg-bg);
+  min-height: 100vh;
+}
+.pg-app *, .pg-app *::before, .pg-app *::after { box-sizing: border-box; }
+.pg-app button { font: inherit; cursor: pointer; }
+.pg-app button:disabled { cursor: default; opacity: .5; }
+
+.pg-app :focus-visible { outline: 3px solid var(--pg-primary); outline-offset: 2px; border-radius: 4px; }
+
+.pg-sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* En-tête */
+.pg-header {
+  background: var(--pg-header-bg); color: #fff;
+  display: flex; align-items: center; gap: 14px; padding: 10px 16px;
+}
+.pg-header .pg-logo {
+  background: none; border: 0; color: #fff; font-weight: 700; letter-spacing: .02em;
+  display: flex; align-items: center; gap: 8px; padding: 4px;
+}
+.pg-header .pg-logo img { height: 24px; }
+.pg-header .pg-search { flex: 1; max-width: 640px; }
+.pg-header .pg-search input { border: 0; }
+
+/* Zone de contenu */
+.pg-main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+.pg-title { margin: 0 0 12px; font-size: 20px; font-weight: 600; color: var(--pg-header-bg); }
+.pg-muted { color: var(--pg-muted); }
+
+/* Recherche */
+.pg-search { display: flex; gap: 8px; align-items: stretch; }
+.pg-search input {
+  flex: 1; min-width: 0; padding: 8px 10px; font: inherit; color: var(--pg-text);
+  background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: 6px;
+}
+.pg-search button {
+  background: var(--pg-primary-strong); color: #fff; border: 0; border-radius: 6px; padding: 0 14px;
+}
+.pg-search-big input {
+  border: 2px solid var(--pg-primary); border-radius: var(--pg-radius); padding: 12px 14px; font-size: 16px;
+  box-shadow: 0 6px 18px rgba(18, 165, 148, .15);
+}
+.pg-search-big button { border-radius: var(--pg-radius); padding: 0 20px; font-size: 15px; }
+
+/* Liens, surlignage */
+.pg-link {
+  background: none; border: 0; padding: 0; text-align: left;
+  color: var(--pg-primary-strong); font-weight: 600; text-decoration: underline transparent;
+}
+.pg-link:hover { text-decoration-color: currentColor; }
+.pg-app mark { background: #fff1c9; color: inherit; padding: 0 2px; border-radius: 2px; }
+
+/* Tableau */
+.pg-table-wrap { overflow-x: auto; background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: var(--pg-radius); }
+.pg-table { width: 100%; border-collapse: collapse; background: var(--pg-surface); }
+.pg-table th {
+  text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--pg-muted); padding: 8px; border-bottom: 2px solid var(--pg-border); white-space: nowrap;
+}
+.pg-table td { padding: 8px; border-bottom: 1px solid #f0f2f7; vertical-align: top; }
+.pg-table tbody tr:last-child td { border-bottom: 0; }
+.pg-table tbody tr:hover { background: var(--pg-primary-soft); }
+
+/* Pagination */
+.pg-pager {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 10px 4px; color: var(--pg-muted); font-size: 13px;
+}
+.pg-pager-pages { display: flex; align-items: center; gap: 4px; }
+.pg-pager button {
+  background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: 6px;
+  padding: 4px 10px; color: var(--pg-text);
+}
+.pg-pager button.pg-current { background: var(--pg-primary); border-color: var(--pg-primary); color: #fff; }
+
+/* États */
+.pg-status { color: var(--pg-muted); padding: 12px 4px; margin: 0; }
+.pg-error { color: var(--pg-danger); background: var(--pg-danger-soft); border-radius: 6px; padding: 10px 12px; }
+
+/* Cartes, groupes, tuiles, pastilles (accueil, recherche) */
+.pg-group { background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+.pg-group h2, .pg-group h3 {
+  margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--pg-muted);
+}
+.pg-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 16px; }
+.pg-tile {
+  background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: 8px; padding: 10px 12px;
+  text-align: left; display: flex; flex-direction: column; gap: 2px; color: var(--pg-text);
+}
+.pg-tile:hover { border-color: var(--pg-primary); }
+.pg-tile b { color: var(--pg-header-bg); }
+.pg-chip { display: inline-block; background: #e8edf7; color: #334a74; border-radius: 999px; padding: 3px 10px; margin: 2px; font-size: 12px; }
+.pg-chip.pg-on { background: var(--pg-primary); color: #fff; }
+.pg-badge { background: var(--pg-danger-soft); color: var(--pg-danger); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+.pg-more { background: none; border: 0; color: var(--pg-primary-strong); padding: 6px 0; font-weight: 600; }
+
+/* Fil d'Ariane et fiche (provisoire jusqu'aux tâches 6-7) */
+.pg-breadcrumb { color: var(--pg-muted); font-size: 13px; margin-bottom: 8px; }
+.pg-fiche, .pg-relations { background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: var(--pg-radius); padding: 12px 16px; margin-bottom: 12px; }
+.pg-fiche h2 { margin: 0; color: var(--pg-header-bg); }
+.pg-subtitle { margin: 2px 0 10px; color: var(--pg-muted); }
+.pg-field { display: flex; gap: 8px; padding: 4px 0; border-top: 1px solid #f0f2f7; }
+.pg-field dt { color: var(--pg-muted); min-width: 180px; }
+.pg-field dd { margin: 0; }
+
+@media print {
+  .pg-header, .pg-breadcrumb, .pg-more { display: none !important; }
+  .pg-app { background: #fff; }
+}

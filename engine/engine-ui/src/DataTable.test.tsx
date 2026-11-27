@@ -1,0 +1,44 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { DataTable } from './DataTable';
+import type { ColumnInfo, RowSummary } from './api';
+
+afterEach(cleanup);
+
+const columns: ColumnInfo[] = [
+  { name: 'NOM', label: 'Nom', type: 'STRING' },
+  { name: 'NAISS', label: 'Naissance', type: 'DATE' },
+  { name: 'ADR', label: 'Adresse', type: 'STRING' },
+];
+const rows: RowSummary[] = [
+  { id: 'i1', display: 'DUPONT', values: [{ value: 'DUPONT', link: null }, { value: '1938-02-04', link: null }, { value: 'Rue 1', link: { table: 'ADRESSE', id: 'a1' } }] },
+  { id: null, display: 'ORPHELIN', values: [{ value: 'ORPHELIN', link: null }, { value: null, link: null }, { value: null, link: null }] },
+];
+
+test('DataTable : en-têtes, cellule-lien, ligne non ouvrable', () => {
+  const onOpen = vi.fn();
+  render(<DataTable columns={columns} rows={rows} table="PERSONNE" openable onOpen={onOpen} />);
+  const heads = screen.getAllByRole('columnheader');
+  expect(heads.map((h) => h.textContent)).toEqual(['Nom', 'Naissance', 'Adresse']);
+  expect(heads.every((h) => h.getAttribute('scope') === 'col')).toBe(true);
+  expect(screen.getByText('04/02/1938')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'DUPONT' }));
+  expect(onOpen).toHaveBeenCalledWith('PERSONNE', 'i1');
+  fireEvent.click(screen.getByRole('button', { name: 'Rue 1' }));
+  expect(onOpen).toHaveBeenCalledWith('ADRESSE', 'a1');
+  expect(screen.getByText('ORPHELIN')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'ORPHELIN' })).toBeNull();
+});
+
+test('DataTable : table non ouvrable, aucun bouton sur la première cellule', () => {
+  render(<DataTable columns={columns} rows={rows} table="T" openable={false} onOpen={() => {}} />);
+  expect(screen.queryByRole('button', { name: 'DUPONT' })).toBeNull();
+});
+
+test('DataTable surligne les termes', () => {
+  const r: RowSummary[] = [{ id: 'i1', display: 'DUPONT', values: [{ value: 'DUPONT', link: null }, { value: null, link: null }, { value: 'Hélène', link: null }] }];
+  const { container } = render(<DataTable columns={columns} rows={r} table="P" openable onOpen={() => {}} highlight={['dup', 'HELEN']} />);
+  const marks = [...container.querySelectorAll('mark')].map((m) => m.textContent);
+  expect(marks).toEqual(['DUP', 'Hélèn']);
+  expect(container.querySelector('button')?.textContent).toBe('DUPONT');
+});

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Api, Page, RowSummary } from './api';
+import type { Api, TablePage } from './api';
 import { useLatest } from './useLatest';
 
 export interface ObjectListProps {
@@ -20,7 +20,7 @@ export function ObjectList({ api, table, children, onOpen }: ObjectListProps) {
 
   const [index, setIndex] = useState({ key: sourceKey, page: 0 });
   const pageIndex = index.key === sourceKey ? index.page : 0;
-  const [data, setData] = useState<{ key: string; page: Page<RowSummary> } | null>(null);
+  const [data, setData] = useState<{ key: string; page: TablePage } | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
 
   useEffect(() => {
