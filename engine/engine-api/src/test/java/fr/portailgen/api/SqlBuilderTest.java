@@ -87,4 +87,38 @@ class SqlBuilderTest {
     assertThat(new SqlBuilder().selectPage(t, 0, 20).sql())
         .isEqualTo("SELECT \"A\", \"B\" FROM \"K\" ORDER BY \"A\", \"B\" LIMIT ? OFFSET ?");
   }
+
+  final MetaTable personne = new MetaTable("PERSONNE", "Personne",
+      List.of(col("ID_PERSONNE", SqlType.INTEGER, false), col("NOM", SqlType.STRING, false),
+          col("PRENOM", SqlType.STRING, false), col("DT_NAISS", SqlType.DATE, false),
+          col("DT_DECES", SqlType.DATE, true)),
+      List.of("ID_PERSONNE"), List.of("NOM", "PRENOM"), List.of("NOM", "PRENOM", "DT_NAISS"),
+      List.of("ID_PERSONNE", "NOM", "PRENOM"), new fr.portailgen.core.model.MetaBadge("DT_DECES", "Décédé"));
+
+  @Test
+  void searchClauseQuotesColumnsAndBindsTerms() {
+    var c = new SqlBuilder().searchClause(personne, List.of("Dupont", "jean"), "Dupont jean");
+    assertThat(c.sql()).contains("lower(translate(\"NOM\", ").contains(") LIKE ? ESCAPE '\\'")
+        .doesNotContain("upont").doesNotContain("jean");
+    assertThat(c.sql()).contains(") AND (");
+    assertThat(c.params()).containsExactly("Dupont", "%dupont%", "%dupont%", "jean", "%jean%",
+        "%jean%");
+  }
+
+  @Test
+  void numericSearchColumnUsesEquality() {
+    var c = new SqlBuilder().searchClause(personne, List.of("12"), "12");
+    assertThat(c.sql()).contains("CAST(\"ID_PERSONNE\" AS TEXT) = ?");
+    assertThat(c.params()).containsExactly("12", "%12%", "%12%");
+  }
+
+  @Test
+  void searchPageSelectsListAndBadgeColumnsAndOrdersByRankThenKey() {
+    var b = new SqlBuilder();
+    var c = b.searchClause(personne, List.of("dupont"), "dupont");
+    String sql = b.selectSearchPage(personne, c).sql();
+    assertThat(sql).contains("\"DT_DECES\"").contains("ORDER BY CASE WHEN").endsWith(
+        "\"ID_PERSONNE\" LIMIT ? OFFSET ?").doesNotContain("dupont");
+    assertThat(b.countSearch(personne, c).sql()).startsWith("SELECT COUNT(*) FROM \"PERSONNE\" WHERE ");
+  }
 }

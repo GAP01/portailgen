@@ -264,4 +264,72 @@ class ObjetsControllerTest {
     // les autres relations gardent le libellé simple
     assertThat(body).contains("\"label\":\"Contrat\"").doesNotContain("\"label\":\"Contrat (");
   }
+
+  @Test
+  void listReturnsColumnsAndAlignedValues() throws Exception {
+    mvc.perform(get("/api/v1/objets/PERSONNE"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.columns[0].name").value("NOM"))
+        .andExpect(jsonPath("$.columns[0].label").value("Nom"))
+        .andExpect(jsonPath("$.columns.length()").value(4))
+        .andExpect(jsonPath("$.items[0].values.length()").value(4))
+        .andExpect(jsonPath("$.items[0].display").exists());
+  }
+
+  @Test
+  void listFiltersWithQ() throws Exception {
+    String nom = jdbc.queryForObject("SELECT \"NOM\" FROM \"PERSONNE\" WHERE \"NOM\" IS NOT NULL LIMIT 1",
+        String.class);
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", nom.toLowerCase()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+        .andExpect(jsonPath("$.items[*].values[0].value",
+            org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(nom))));
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "a")).andExpect(jsonPath("$.total").value(50));
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "  ")).andExpect(jsonPath("$.total").value(50));
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "zzzzzzzz")).andExpect(jsonPath("$.total").value(0));
+    mvc.perform(get("/api/v1/objets/JOURNAL_EDITION").param("q", "abc")).andExpect(jsonPath("$.total").value(0));
+  }
+
+  @Test
+  void childrenReturnTablePage() throws Exception {
+    String ctr = jdbc.queryForObject(
+        "SELECT \"NUM_CTR\" FROM \"VERSEMENT\" GROUP BY 1 ORDER BY count(*) DESC LIMIT 1", String.class);
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}/relations/{linkId}", RowId.encode(List.of(ctr)),
+            "VERSEMENT(NUM_CTR)->CONTRAT").param("size", "5"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.columns").isNotEmpty())
+        .andExpect(jsonPath("$.items.length()").value(org.hamcrest.Matchers.lessThanOrEqualTo(5)));
+  }
+
+  @Test
+  void ficheHasBadgeWhenValueNotNull() throws Exception {
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\", \"DT_DECES\") VALUES (700001, 'DEFUNT', DATE '2020-05-17')");
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\") VALUES (700002, 'VIVANT')");
+    try {
+      mvc.perform(get("/api/v1/objets/PERSONNE/{id}", RowId.encode(List.of(700001L))))
+          .andExpect(jsonPath("$.badge.text").value("Décédé le {value}"))
+          .andExpect(jsonPath("$.badge.type").value("DATE"))
+          .andExpect(jsonPath("$.badge.value").value("2020-05-17"));
+      mvc.perform(get("/api/v1/objets/PERSONNE/{id}", RowId.encode(List.of(700002L))))
+          .andExpect(jsonPath("$.badge").value(org.hamcrest.Matchers.nullValue()));
+    } finally {
+      jdbc.update("DELETE FROM \"PERSONNE\" WHERE \"ID_PERSONNE\" IN (700001, 700002)");
+    }
+  }
+
+  @Test
+  void objectsHaveCountsCentralFirst() throws Exception {
+    mvc.perform(get("/api/v1/objets"))
+        .andExpect(jsonPath("$[0].central").value(true))
+        .andExpect(jsonPath("$[0].name").value("PERSONNE"))
+        .andExpect(jsonPath("$[0].count").value(50))
+        .andExpect(jsonPath("$[?(@.name=='CONTRAT')].count").value(
+            jdbc.queryForObject("SELECT count(*) FROM \"CONTRAT\"", Long.class).intValue()));
+  }
+
+  @Test
+  void unknownTableWithQIs404() throws Exception {
+    mvc.perform(get("/api/v1/objets/NOPE").param("q", "x")).andExpect(status().isNotFound());
+  }
 }

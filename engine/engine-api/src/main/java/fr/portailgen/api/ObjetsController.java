@@ -3,15 +3,14 @@ package fr.portailgen.api;
 import fr.portailgen.api.dto.FieldValue;
 import fr.portailgen.api.dto.LinkRef;
 import fr.portailgen.api.dto.ObjectSummary;
-import fr.portailgen.api.dto.PageResponse;
 import fr.portailgen.api.dto.Relation;
 import fr.portailgen.api.dto.RowDetail;
-import fr.portailgen.api.dto.RowSummary;
+import fr.portailgen.api.dto.TablePage;
+import fr.portailgen.api.dto.BadgeValue;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
 import fr.portailgen.core.model.MetaTable;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -19,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -38,10 +38,13 @@ public class ObjetsController {
 
   private final MetaModel model;
   private final RowRepository repo;
+  private final TablePages pages;
+  private final Map<String, Long> counts = new ConcurrentHashMap<>();
 
   public ObjetsController(MetaModel model, RowRepository repo) {
     this.model = model;
     this.repo = repo;
+    this.pages = new TablePages(model);
   }
 
   @ExceptionHandler(UnknownObjectException.class)
@@ -65,66 +68,6 @@ public class ObjetsController {
     return repo.findById(t.name(), decode(id)).orElseThrow(() -> new UnknownObjectException("Ligne absente"));
   }
 
-  /** Valeur JSON : dates ISO-8601, decimaux en chaine, entiers en nombre. */
-  static Object json(Object v) {
-    if (v == null) {
-      return null;
-    }
-    if (v instanceof java.sql.Timestamp ts) {
-      return ts.toLocalDateTime().toString();
-    }
-    if (v instanceof java.sql.Date d) {
-      return d.toLocalDate().toString();
-    }
-    if (v instanceof BigDecimal b) {
-      return b.toPlainString();
-    }
-    if (v instanceof Number || v instanceof Boolean || v instanceof String) {
-      return v;
-    }
-    return v.toString();
-  }
-
-  private static String display(MetaTable t, Map<String, Object> row) {
-    List<String> parts = new ArrayList<>();
-    for (String c : t.displayColumns()) {
-      Object v = json(row.get(c));
-      if (v != null) {
-        parts.add(v.toString());
-      }
-    }
-    String joined = String.join(" ", parts);
-    if (!joined.isBlank()) {
-      return joined;
-    }
-    // Aucune valeur d'affichage : libellé de l'objet + clé, pour que la ligne reste visible et cliquable.
-    List<String> key = new ArrayList<>();
-    for (String c : t.primaryKey()) {
-      Object v = json(row.get(c));
-      if (v != null) {
-        key.add(v.toString());
-      }
-    }
-    return key.isEmpty() ? t.label() + " (sans clé)" : t.label() + " " + String.join(" ", key);
-  }
-
-  private static String idOf(MetaTable t, Map<String, Object> row) {
-    if (t.primaryKey().isEmpty()) {
-      return null;
-    }
-    List<Object> key = new ArrayList<>();
-    for (String c : t.primaryKey()) {
-      key.add(row.get(c));
-    }
-    return RowId.encode(key);
-  }
-
-  private PageResponse<RowSummary> toPage(MetaTable t, Page<Map<String, Object>> p) {
-    return new PageResponse<>(
-        p.items().stream().map(r -> new RowSummary(idOf(t, r), display(t, r))).toList(), p.page(), p.size(),
-        p.total());
-  }
-
   private static int clampPage(int page) {
     return Math.max(page, 0);
   }
@@ -135,56 +78,47 @@ public class ObjetsController {
 
   @GetMapping
   public List<ObjectSummary> objects() {
+    String central = model.centralTable();
     return model.tables().stream()
-        .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(model.centralTable()),
-            !t.primaryKey().isEmpty()))
+        .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(central), !t.primaryKey().isEmpty(),
+            counts.computeIfAbsent(t.name(), repo::countAll)))
+        .sorted(Comparator.comparing(ObjectSummary::central).reversed()
+            .thenComparing(ObjectSummary::label, String.CASE_INSENSITIVE_ORDER))
         .toList();
   }
 
   @GetMapping("/{table}")
-  public PageResponse<RowSummary> list(@PathVariable String table, @RequestParam(defaultValue = "0") int page,
-      @RequestParam(defaultValue = "20") int size) {
+  public TablePage list(@PathVariable String table, @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String q) {
     MetaTable t = table(table);
-    return toPage(t, repo.page(t.name(), clampPage(page), clampSize(size)));
+    String query = q == null ? "" : q.trim();
+    if (query.length() < 2) {
+      return pages.page(t, repo.page(t.name(), clampPage(page), clampSize(size)));
+    }
+    List<String> terms = List.of(query.split("\\s+"));
+    return pages.page(t, repo.search(t.name(), terms, clampPage(page), clampSize(size)));
   }
 
   @GetMapping("/{table}/{id}")
   public RowDetail fiche(@PathVariable String table, @PathVariable String id) {
     MetaTable t = table(table);
     Map<String, Object> row = load(t, id);
-    Map<String, LinkRef> links = new HashMap<>();
-    for (MetaLink l : model.linksFrom(t.name())) {
-      LinkRef ref = linkTarget(l, row);
-      if (ref != null) {
-        links.putIfAbsent(l.fromColumns().get(0), ref);
-      }
-    }
+    Map<String, LinkRef> links = pages.outgoingLinks(t, row);
     List<FieldValue> fields = new ArrayList<>();
     for (MetaColumn c : t.columns()) {
       if (c.hidden()) {
         continue;
       }
-      fields.add(new FieldValue(c.name(), c.label(), c.type().name(), json(row.get(c.name())),
+      fields.add(new FieldValue(c.name(), c.label(), c.type().name(), TablePages.json(row.get(c.name())),
           links.get(c.name())));
     }
-    return new RowDetail(t.name(), t.label(), idOf(t, row), display(t, row), fields);
-  }
-
-  /** Cible navigable d'un lien sortant : null si une valeur est nulle ou si la cible n'est pas adressable. */
-  private LinkRef linkTarget(MetaLink l, Map<String, Object> row) {
-    MetaTable target = model.table(l.toTable()).orElse(null);
-    if (target == null || target.primaryKey().isEmpty() || !target.primaryKey().equals(l.toColumns())) {
-      return null;
+    BadgeValue badge = null;
+    if (t.badge() != null && row.get(t.badge().column()) != null) {
+      MetaColumn bc = t.columns().stream().filter(c -> c.name().equals(t.badge().column())).findFirst()
+          .orElseThrow();
+      badge = new BadgeValue(t.badge().text(), TablePages.json(row.get(bc.name())), bc.type().name());
     }
-    List<Object> values = new ArrayList<>();
-    for (String c : l.fromColumns()) {
-      Object v = row.get(c);
-      if (v == null) {
-        return null;
-      }
-      values.add(v);
-    }
-    return new LinkRef(l.toTable(), RowId.encode(values));
+    return new RowDetail(t.name(), t.label(), TablePages.idOf(t, row), TablePages.display(t, row), fields, badge);
   }
 
   @GetMapping("/{table}/{id}/relations")
@@ -201,7 +135,7 @@ public class ObjetsController {
       }
       long count = 0;
       String targetId = null;
-      LinkRef ref = linkTarget(l, row);
+      LinkRef ref = pages.linkTarget(l, row);
       if (ref != null && repo.findById(l.toTable(), RowId.decode(ref.id())).isPresent()) {
         count = 1;
         targetId = ref.id();
@@ -258,7 +192,7 @@ public class ObjetsController {
   }
 
   @GetMapping("/{table}/{id}/relations/{linkId}")
-  public PageResponse<RowSummary> children(@PathVariable String table, @PathVariable String id,
+  public TablePage children(@PathVariable String table, @PathVariable String id,
       @PathVariable String linkId, @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
     MetaTable t = table(table);
@@ -266,6 +200,6 @@ public class ObjetsController {
     MetaLink l = model.links().stream().filter(x -> x.id().equals(linkId)).findFirst()
         .orElseThrow(() -> new UnknownObjectException("Lien inconnu"));
     MetaTable child = table(l.fromTable());
-    return toPage(child, repo.children(t.name(), decode(id), linkId, clampPage(page), clampSize(size)));
+    return pages.page(child, repo.children(t.name(), decode(id), linkId, clampPage(page), clampSize(size)));
   }
 }

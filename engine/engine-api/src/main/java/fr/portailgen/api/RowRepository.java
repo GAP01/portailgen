@@ -124,6 +124,32 @@ public final class RowRepository {
     return new Page<>(items, page, size, total == null ? 0 : total);
   }
 
+  public long countAll(String tableName) {
+    MetaTable t = table(tableName);
+    Long total = jdbc.queryForObject(sql.countAll(t).sql(), Long.class);
+    return total == null ? 0 : total;
+  }
+
+  /**
+   * Recherche dans les colonnes de recherche de la table ; terms non normalisés (chacun doit correspondre).
+   * Table sans colonne de recherche ou sans terme exploitable : page vide.
+   */
+  public Page<Map<String, Object>> search(String tableName, List<String> terms, int page, int size) {
+    MetaTable t = table(tableName);
+    checkPaging(page, size);
+    List<String> clean = terms.stream().map(String::trim).filter(x -> !x.isEmpty()).toList();
+    if (t.searchColumns().isEmpty() || clean.isEmpty() || sql.selectedColumns(t).isEmpty()) {
+      return new Page<>(List.of(), page, size, 0);
+    }
+    var clause = sql.searchClause(t, clean, String.join(" ", clean));
+    Long total = jdbc.queryForObject(sql.countSearch(t, clause).sql(), Long.class, clause.params().toArray());
+    List<Object> params = new ArrayList<>(clause.params());
+    params.addAll(clause.rankParams());
+    var items = jdbc.query(sql.selectSearchPage(t, clause).sql(), (rs, i) -> mapRow(t, rs),
+        withPaging(params, page, size));
+    return new Page<>(items, page, size, total == null ? 0 : total);
+  }
+
   private MetaLink link(String parentTable, String linkId) {
     table(parentTable);
     MetaLink l = model.links().stream().filter(x -> x.id().equals(linkId)).findFirst()

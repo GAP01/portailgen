@@ -176,4 +176,90 @@ class RowRepositoryTest {
     var r = new RowRepository(jdbc, new MetaModel("x", List.of(t), List.of(), "JOURNAL_EDITION"));
     assertThat(r.page("JOURNAL_EDITION", 0, 20).items()).isEmpty();
   }
+
+  private static void insertPerson(long id, String nom, String prenom) {
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\", \"PRENOM\") VALUES (?, ?, ?)", id, nom, prenom);
+  }
+
+  private static void deletePersons(long... ids) {
+    for (long id : ids) {
+      jdbc.update("DELETE FROM \"PERSONNE\" WHERE \"ID_PERSONNE\" = ?", id);
+    }
+  }
+
+  private static List<Object> ids(Page<Map<String, Object>> p) {
+    return p.items().stream().map(r -> r.get("ID_PERSONNE")).toList();
+  }
+
+  @Test
+  void searchMultiTermsMatchesAcrossColumns() {
+    insertPerson(800001, "DUPONT", "Jean");
+    try {
+      var p = repo.search("PERSONNE", List.of("dupont", "jean"), 0, 20);
+      assertThat(ids(p)).contains(800001L);
+      assertThat(p.items()).allSatisfy(r -> {
+        String nomPrenom = (r.get("NOM") + " " + r.get("PRENOM")).toLowerCase();
+        assertThat(nomPrenom).contains("dupont").contains("jean");
+      });
+    } finally {
+      deletePersons(800001);
+    }
+  }
+
+  @Test
+  void searchIgnoresCaseAndAccents() {
+    insertPerson(800002, "MARTIN", "Héloïse");
+    try {
+      assertThat(fr.portailgen.core.search.SearchNormalizer.normalize("Héloïse")).isEqualTo("heloise");
+      assertThat(ids(repo.search("PERSONNE", List.of("HELOISE"), 0, 20))).containsExactly(800002L);
+      assertThat(ids(repo.search("PERSONNE", List.of("héloïse"), 0, 20))).containsExactly(800002L);
+      assertThat(ids(repo.search("PERSONNE", List.of("HÉLOÏSE"), 0, 20))).containsExactly(800002L);
+      assertThat(ids(repo.search("PERSONNE", List.of("martin", "heloise"), 0, 20))).containsExactly(800002L);
+    } finally {
+      deletePersons(800002);
+    }
+  }
+
+  @Test
+  void searchEscapesLikeWildcards() {
+    insertPerson(800003, "100%_TEST", "Zed");
+    insertPerson(800004, "1000ATEST", "Zed");
+    try {
+      assertThat(ids(repo.search("PERSONNE", List.of("100%_"), 0, 20))).containsExactly(800003L);
+      assertThat(ids(repo.search("PERSONNE", List.of("%"), 0, 20))).containsExactly(800003L);
+      assertThat(ids(repo.search("PERSONNE", List.of("_"), 0, 20))).containsExactly(800003L);
+      assertThat(repo.search("PERSONNE", List.of("o'brien\\\"; DROP"), 0, 20).items()).isEmpty();
+    } finally {
+      deletePersons(800003, 800004);
+    }
+  }
+
+  @Test
+  void searchRanksExactThenPrefixThenContains() {
+    insertPerson(800010, "ZZCONTIENT-ALPHA", "x");
+    insertPerson(800011, "ALPHAPREFIXE", "x");
+    insertPerson(800012, "ALPHA", "x");
+    try {
+      assertThat(ids(repo.search("PERSONNE", List.of("alpha"), 0, 20))).containsExactly(800012L, 800011L, 800010L);
+    } finally {
+      deletePersons(800010, 800011, 800012);
+    }
+  }
+
+  @Test
+  void searchOnNumericColumnIsExactEquality() {
+    assertThat(ids(repo.search("PERSONNE", List.of("12"), 0, 20))).containsExactly(12L);
+  }
+
+  @Test
+  void searchWithoutSearchColumnsIsEmptyAndUnknownTableThrows() {
+    assertThat(repo.search("JOURNAL_EDITION", List.of("abc"), 0, 20).items()).isEmpty();
+    assertThatThrownBy(() -> repo.search("nope", List.of("abc"), 0, 20)).isInstanceOf(UnknownObjectException.class);
+  }
+
+  @Test
+  void countAllCountsRows() {
+    assertThat(repo.countAll("PERSONNE"))
+        .isEqualTo(jdbc.queryForObject("SELECT count(*) FROM \"PERSONNE\"", Long.class));
+  }
 }
