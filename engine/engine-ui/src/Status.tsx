@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { navigate } from './router';
 import { useDelayed } from './useDelayed';
 
 export function Loading() {
@@ -12,4 +13,14 @@ export function Empty({ children = 'Aucun élément' }: { children?: ReactNode }
 
 export function ErrorMessage({ message }: { message: string }) {
   return <p className="pg-status pg-error" role="alert">{message}</p>;
+}
+
+/** Élément introuvable (ligne ou lien inconnu) avec retour à l'accueil. */
+export function NotFound() {
+  return (
+    <div className="pg-status pg-error" role="alert">
+      <p>Élément introuvable</p>
+      <button type="button" className="pg-link" onClick={() => navigate({ kind: 'home' })}>Retour à l’accueil</button>
+    </div>
+  );
 }

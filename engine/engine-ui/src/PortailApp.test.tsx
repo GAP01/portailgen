@@ -27,7 +27,7 @@ function routes() {
       { linkId: L, direction: 'CHILDREN', table: 'CONTRAT', label: 'Contrats', kind: 'COMPOSITION', count: 1, id: null },
     ],
     '/objets/PERSONNE/2/relations': [],
-    ['/objets/PERSONNE/1/relations/' + encodeURIComponent(L) + '?page=0&size=20']: page([{ id: '10', display: 'Contrat X' }]),
+    ['/objets/PERSONNE/1/relations/' + encodeURIComponent(L) + '?page=0&size=5']: page([{ id: '10', display: 'Contrat X' }]),
     '/objets/CONTRAT/10': fiche('CONTRAT', 'Contrat', '10', 'Contrat X', [
       link('A', 'Assuré', 'PERSONNE', '1', 'Dupont'),
       link('B', 'Bénéficiaire', 'PERSONNE', '2', 'Martin'),

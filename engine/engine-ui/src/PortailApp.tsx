@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createApi, type Api, type FicheData } from './api';
 import { Breadcrumb } from './Breadcrumb';
-import { Fiche } from './Fiche';
+import { DossierFiche } from './DossierFiche';
 import { Header } from './Header';
 import { Home } from './Home';
-import { Relations } from './Relations';
+import { RelatedView } from './RelatedView';
 import { navigate, useRoute } from './router';
 import { SearchResults } from './SearchResults';
 import { TableView } from './TableView';
@@ -19,18 +19,20 @@ export interface PortailAppProps {
 
 const open = (table: string, id: string) => navigate({ kind: 'fiche', table, id });
 
-function FicheRoute({ api, table, id, shown, onShown }: { api: Api; table: string; id: string; shown: boolean; onShown: () => void }) {
+function FicheRoute({ api, table, id, onShown }: { api: Api; table: string; id: string; onShown: () => void }) {
   const { visit } = useTrail();
   const onLoaded = useCallback((f: FicheData) => {
     visit({ table, id, display: f.display });
     onShown();
   }, [visit, table, id, onShown]);
-  return (
-    <>
-      <Fiche api={api} table={table} id={id} onOpen={open} onLoaded={onLoaded} />
-      {shown && <Relations api={api} table={table} id={id} onOpen={open} />}
-    </>
-  );
+  return <DossierFiche api={api} table={table} id={id} onOpen={open} onLoaded={onLoaded} />;
+}
+
+/** « Voir tout » : le parent est ajouté au fil, la vue complète est la page courante. */
+function RelatedRoute({ api, table, id, linkId }: { api: Api; table: string; id: string; linkId: string }) {
+  const { visit } = useTrail();
+  const onLoaded = useCallback((f: FicheData) => visit({ table, id, display: f.display }), [visit, table, id]);
+  return <RelatedView api={api} table={table} id={id} linkId={linkId} onOpen={open} onLoaded={onLoaded} />;
 }
 
 function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl }: PortailAppProps) {
@@ -60,10 +62,10 @@ function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl }: PortailApp
       body = <TableView api={api} table={route.table} q={route.q} onOpen={open} />;
       break;
     case 'fiche':
-      body = <FicheRoute key={routeKey} api={api} table={route.table} id={route.id} shown={shownKey === routeKey} onShown={onShown} />;
+      body = <FicheRoute key={routeKey} api={api} table={route.table} id={route.id} onShown={onShown} />;
       break;
     case 'related':
-      body = <p className="pg-status">Cette vue n'est pas encore disponible.</p>;
+      body = <RelatedRoute key={`${route.table}/${route.id}/${route.linkId}`} api={api} table={route.table} id={route.id} linkId={route.linkId} />;
       break;
   }
   return (

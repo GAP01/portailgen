@@ -116,14 +116,35 @@
 .pg-badge { background: var(--pg-danger-soft); color: var(--pg-danger); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
 .pg-more { background: none; border: 0; color: var(--pg-primary-strong); padding: 6px 0; font-weight: 600; }
 
-/* Fil d'Ariane et fiche (provisoire jusqu'aux tâches 6-7) */
+/* Fil d'Ariane */
 .pg-breadcrumb { color: var(--pg-muted); font-size: 13px; margin-bottom: 8px; }
-.pg-fiche, .pg-relations { background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: var(--pg-radius); padding: 12px 16px; margin-bottom: 12px; }
-.pg-fiche h2 { margin: 0; color: var(--pg-header-bg); }
-.pg-subtitle { margin: 2px 0 10px; color: var(--pg-muted); }
-.pg-field { display: flex; gap: 8px; padding: 4px 0; border-top: 1px solid #f0f2f7; }
-.pg-field dt { color: var(--pg-muted); min-width: 180px; }
-.pg-field dd { margin: 0; }
+
+/* Fiche « dossier » */
+.pg-dossier-head, .pg-section {
+  background: var(--pg-surface); border: 1px solid var(--pg-border); border-radius: var(--pg-radius);
+  padding: 14px 18px; margin-bottom: 12px;
+}
+.pg-dossier-type {
+  margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--pg-primary-strong);
+}
+.pg-dossier-titlebar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 2px 0 10px; }
+.pg-dossier-title { margin: 0; font-size: 24px; font-weight: 600; color: var(--pg-header-bg); }
+.pg-dossier-titlebar .pg-badge { font-size: 12px; font-weight: 600; }
+.pg-fields { margin: 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.pg-field { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 5px 0; border-top: 1px solid #f0f2f7; }
+.pg-field dt { color: var(--pg-muted); }
+.pg-field dd { margin: 0; overflow-wrap: anywhere; }
+.pg-section h2 {
+  margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--pg-muted);
+}
+.pg-section .pg-table-wrap { border: 0; border-radius: 0; }
+.pg-section .pg-more { display: inline-block; margin-top: 4px; text-decoration: none; }
+.pg-section .pg-more:hover { text-decoration: underline; }
+.pg-empty-relations { margin: 0 0 12px; color: var(--pg-muted); font-size: 13px; }
+@media (max-width: 720px) {
+  .pg-fields { grid-template-columns: 1fr; }
+}
 
 @media print {
   .pg-header, .pg-breadcrumb, .pg-more { display: none !important; }
