@@ -54,3 +54,13 @@ test('DataTable : première cellule vide mais ligne ouvrable → bouton « — �
   fireEvent.click(buttons[1]);
   expect(onOpen).toHaveBeenCalledWith('ADRESSE', 'a9');
 });
+
+test('DataTable : montants (décimaux) alignés à droite, entiers à gauche', () => {
+  const cols: ColumnInfo[] = [{ name: 'NOM', label: 'Nom', type: 'STRING' }, { name: 'MT', label: 'Montant', type: 'DECIMAL' }, { name: 'RG', label: 'Rang', type: 'INTEGER' }];
+  const r: RowSummary[] = [{ id: 'i1', display: 'A', values: [{ value: 'A', link: null }, { value: 12.5, link: null }, { value: 3, link: null }] }];
+  render(<DataTable columns={cols} rows={r} table="T" openable={false} onOpen={() => {}} />);
+  expect(screen.getByRole('columnheader', { name: 'Montant' }).className).toBe('pg-num');
+  expect(screen.getByRole('columnheader', { name: 'Nom' }).className).toBe('');
+  expect(screen.getByRole('columnheader', { name: 'Rang' }).className).toBe('');
+  expect(screen.getByText('12,50').closest('td')?.className).toBe('pg-num');
+});

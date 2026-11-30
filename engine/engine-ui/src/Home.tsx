@@ -31,14 +31,17 @@ export function Home({ api, title }: HomeProps) {
       {error && <ErrorMessage message={error} />}
       {!error && !objets && <Loading />}
       {objets && (
-        <div className="pg-tiles">
-          {objets.map((o) => (
-            <button key={o.name} type="button" className="pg-tile" onClick={() => navigate({ kind: 'table', table: o.name })}>
-              <b>{o.label}</b>
-              {o.count !== null && <span>{formatCount(o.count)}</span>}
-            </button>
-          ))}
-        </div>
+        <>
+          <h2 className="pg-home-sub">Parcourir les données</h2>
+          <div className="pg-tiles">
+            {objets.map((o) => (
+              <button key={o.name} type="button" className="pg-tile" onClick={() => navigate({ kind: 'table', table: o.name })}>
+                <b>{o.label}</b>
+                {o.count !== null && <span>{formatCount(o.count)}</span>}
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </section>
   );

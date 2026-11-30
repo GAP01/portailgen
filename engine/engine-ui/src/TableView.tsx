@@ -45,6 +45,9 @@ export function TableView({ api, table, q, onOpen }: TableViewProps) {
   return (
     <section>
       <h1 className="pg-title">{filter ? `${label} — résultats pour « ${filter} »` : label}</h1>
+      {info && !info.openable && (
+        <p className="pg-note">Ces lignes ne s’ouvrent pas : la table n’a pas de clé primaire.</p>
+      )}
       {!current && <Loading />}
       {current?.error && <ErrorMessage message={current.error} />}
       {current?.data && (current.data.total === 0

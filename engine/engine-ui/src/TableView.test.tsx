@@ -22,6 +22,7 @@ test('TableView : pagination et filtre q', async () => {
   expect(await screen.findByRole('heading', { level: 1, name: 'Personnes — résultats pour « dup »' })).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'A' }));
   expect(onOpen).toHaveBeenCalledWith('PERSONNE', '1');
+  expect(screen.queryByText(/ne s’ouvrent pas/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Suivant' }));
   expect(await screen.findByRole('button', { name: 'B' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'A' })).toBeNull();
@@ -36,6 +37,7 @@ test('TableView : table non ouvrable, aucune ouverture', async () => {
   expect(await screen.findByText('A')).toBeTruthy();
   expect(screen.getByRole('heading', { level: 1, name: 'Personnes' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'A' })).toBeNull();
+  expect(screen.getByText(/ne s’ouvrent pas/)).toBeTruthy();
 });
 
 test('TableView : table inconnue → message', async () => {

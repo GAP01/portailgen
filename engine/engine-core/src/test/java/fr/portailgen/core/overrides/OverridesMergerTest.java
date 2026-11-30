@@ -145,6 +145,17 @@ class OverridesMergerTest {
   }
 
   @Test
+  void overriddenDisplayColumnsLeadDetectedListColumns() {
+    MetaTable contrat = new MetaTable("CONTRAT", "Contrat", List.of(col("CD_PRODUIT"), col("NUM_CTR"), col("DT_TERME")),
+        List.of("NUM_CTR"), List.of("CD_PRODUIT"), List.of("CD_PRODUIT", "NUM_CTR", "DT_TERME"), List.of(), null);
+    AnalysisReport in = new AnalysisReport(new MetaModel("src", List.of(contrat), List.of(), null), List.of());
+    var o = new Overrides(null, Map.of("CONTRAT",
+        new Overrides.TableOverride(null, List.of("NUM_CTR"), null, null, null, null)), null, null, null);
+    MetaTable t = new OverridesMerger().merge(in, o).model().table("CONTRAT").orElseThrow();
+    assertThat(t.listColumns()).containsExactly("NUM_CTR", "CD_PRODUIT", "DT_TERME");
+  }
+
+  @Test
   void unknownColumnsInListSearchOrBadgeAreIgnoredWithWarning() {
     var o = tableOverride(new Overrides.TableOverride(null, null, null, List.of("XX"), List.of("XX"),
         new MetaBadge("XX", "{value}")));

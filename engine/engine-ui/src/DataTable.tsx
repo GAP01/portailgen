@@ -12,6 +12,9 @@ export interface DataTableProps {
   highlight?: string[];
 }
 
+/** Montants (décimaux) alignés à droite ; les entiers (identifiants, rangs) restent à gauche. */
+const numClass = (c: ColumnInfo) => (c.type === 'DECIMAL' ? 'pg-num' : undefined);
+
 export function DataTable({ columns, rows, table, openable, onOpen, highlight }: DataTableProps) {
   const cellContent = (row: RowSummary, cell: Cell | undefined, col: ColumnInfo, first: boolean) => {
     const text = formatValue({ type: col.type, value: cell?.value ?? null });
@@ -30,12 +33,12 @@ export function DataTable({ columns, rows, table, openable, onOpen, highlight }:
     <div className="pg-table-wrap">
       <table className="pg-table">
         <thead>
-          <tr>{columns.map((c) => <th key={c.name} scope="col">{c.label}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c.name} scope="col" className={numClass(c)}>{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, i) => (
             <tr key={row.id ?? `row-${i}`}>
-              {columns.map((c, j) => <td key={c.name}>{cellContent(row, row.values[j], c, j === 0)}</td>)}
+              {columns.map((c, j) => <td key={c.name} className={numClass(c)}>{cellContent(row, row.values[j], c, j === 0)}</td>)}
             </tr>
           ))}
         </tbody>

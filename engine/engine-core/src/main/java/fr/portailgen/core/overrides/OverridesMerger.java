@@ -84,7 +84,8 @@ public final class OverridesMerger {
       }
     }
     List<String> display = knownColumns(t, o.displayColumns(), "colonnes d'affichage", warnings, t.displayColumns());
-    List<String> list = knownColumns(t, o.listColumns(), "colonnes de liste", warnings, t.listColumns());
+    List<String> list = knownColumns(t, o.listColumns(), "colonnes de liste", warnings,
+        o.displayColumns() != null ? displayFirst(display, t.listColumns()) : t.listColumns());
     List<String> search = knownColumns(t, o.searchColumns(), "colonnes de recherche", warnings, t.searchColumns());
     MetaBadge badge = t.badge();
     if (o.badge() != null) {
@@ -98,6 +99,16 @@ public final class OverridesMerger {
     }
     return new MetaTable(t.name(), o.label() != null ? o.label() : t.label(), cols, t.primaryKey(), display,
         list, search, badge);
+  }
+
+  /** Colonnes de liste détectées, réordonnées pour commencer par les colonnes d'affichage corrigées (6 au plus). */
+  private static List<String> displayFirst(List<String> display, List<String> detected) {
+    if (detected.isEmpty()) {
+      return detected;
+    }
+    List<String> out = new ArrayList<>(display);
+    detected.stream().filter(c -> !out.contains(c)).forEach(out::add);
+    return List.copyOf(out.size() > 6 ? out.subList(0, 6) : out);
   }
 
   /** Applique la correction si toutes ses colonnes existent ; sinon garde la valeur détectée et avertit. */
