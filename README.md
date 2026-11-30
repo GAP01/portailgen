@@ -10,7 +10,7 @@ Portailgen lit le modèle de données d'une base (scripts SQL de création de ta
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-4-6DB33F?logo=springboot)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql)
-![Statut](https://img.shields.io/badge/statut-POC_%C2%B7_lot_1-yellow)
+![Statut](https://img.shields.io/badge/statut-POC_%C2%B7_lot_2-yellow)
 
 </div>
 
@@ -37,22 +37,15 @@ flowchart LR
 1. **Analyse** — l'outil lit un export DDL Oracle, même « sale » (clauses de stockage, `GRANT`, séparateurs `/`…), sans aucune connexion à la base ni aucune donnée.
 2. **Détection** — il retrouve les liens entre tables : clés étrangères déclarées, mais aussi liens implicites par convention de nommage (`ASSURE_R_PERSONNE` → `PERSONNE`). Il distingue les **compositions** (le versement fait partie du contrat) des simples **références**, et désigne l'**objet central**.
 3. **Ajustement** — un fichier `overrides.json` versionné permet de corriger libellés, liens ou objet central. Une nouvelle analyse ne l'écrase jamais.
-4. **Navigation** — le portail affiche listes, fiches, objets liés dans les deux sens et fil d'Ariane, pour toute table du modèle.
+4. **Navigation** — le portail propose une recherche sur toutes les tables (casse et accents ignorés, ouverture directe sur un numéro exact), des listes en tableaux, une fiche « dossier » qui rassemble les objets liés, et un fil d'Ariane, pour toute table du modèle.
 
 ## Ce que voit le gestionnaire
 
-```
- Personne › DUPONT Jean › Contrat C-2004-118
- ┌──────────────────────────────────────────────────────────────┐
- │ Contrat C-2004-118                                           │
- │  Assuré ........... DUPONT Jean  ↗                           │
- │  Date d'effet ..... 12/03/2004                               │
- │  Date de terme .... 12/03/2019                               │
- │  Épargne constituée (euros) ... 48 210,00                    │
- ├──────────────────────────────────────────────────────────────┤
- │ [ Bénéficiaires (2) ] [ Versements (37) ] [ Journal (5) ]    │
- └──────────────────────────────────────────────────────────────┘
-```
+| Accueil : recherche et tuiles | Fiche « dossier » |
+|---|---|
+| ![Accueil](docs/superpowers/plans/lot2-captures/01-accueil.png) | ![Fiche](docs/superpowers/plans/lot2-captures/06-fiche-personne-decedee.png) |
+
+Autres écrans (résultats de recherche, listes, vue complète, 404) : [`docs/superpowers/plans/lot2-captures/`](docs/superpowers/plans/lot2-captures/).
 
 ## Points forts
 
@@ -60,7 +53,7 @@ flowchart LR
 |---|---|
 | 🧠 **Générique** | Aucun code spécifique au client : un nouveau schéma = une nouvelle analyse. |
 | 🔒 **Sûr** | Lecture seule ; identifiants SQL issus du seul métamodèle et quotés, valeurs toujours en paramètres liés. |
-| ⚡ **Rapide** | Pagination systématique ; moins de 40 ms par requête mesurés sur 10 000 personnes (objectif : < 2 s). |
+| ⚡ **Rapide** | Pagination systématique ; sur 10 000 personnes, moins de 60 ms par page et environ 1 s pour une recherche sur toutes les tables (objectif : < 2 s). |
 | 🧩 **Robuste** | Clés composites, tables sans clé primaire, auto-références, identifiants d'URL opaques. |
 | 🇫🇷 **Lisible** | Libellés métier : correction manuelle > commentaire de colonne > nom humanisé. |
 
@@ -70,8 +63,8 @@ flowchart LR
 engine/                     le moteur, réutilisable
 ├── engine-core             lecture DDL, détection des liens, métamodèle, données de démo
 ├── engine-api              API REST /api/v1 (Spring Boot, lecture seule)
-├── engine-cli              portail-cli.jar : commandes `analyse` et `seed`
-└── engine-ui               composants React (@portailgen/engine-ui)
+├── engine-cli              portail-cli.jar : commandes `analyse`, `seed` et `index-script`
+└── engine-ui               composants React et thème CSS (@portailgen/engine-ui)
 
 clients/demo/               un projet client : uniquement de la configuration
 ├── ddl/                    schéma d'exemple (historique assurance vie)
@@ -106,19 +99,52 @@ java -jar engine/engine-cli/target/portail-cli.jar seed \
 npm install && npm run dev -w clients/demo/frontend  # http://localhost:5173
 ```
 
+## Personnaliser le thème
+
+Le frontend importe la feuille de style du moteur, puis peut surcharger les variables `--pg-*` déclarées sur `.pg-app` :
+
+```tsx
+import { PortailApp } from '@portailgen/engine-ui';
+import '@portailgen/engine-ui/styles.css';
+import './theme.css'; // surcharges du client
+
+<PortailApp apiBaseUrl="/api/v1" title="Historique assurance vie" logoUrl="/logo.svg" />
+```
+
+```css
+/* theme.css */
+.pg-app {
+  --pg-primary: #0057b8;         /* accent : bordures, bouton de page courante */
+  --pg-primary-strong: #003f87;  /* liens, boutons */
+  --pg-header-bg: #1b1b3a;       /* bandeau d'en-tête, titres */
+}
+```
+
+| Variable | Rôle |
+|---|---|
+| `--pg-primary`, `--pg-primary-strong`, `--pg-primary-soft` | couleur d'accent, version foncée (liens, boutons), version claire (survol des lignes) |
+| `--pg-header-bg` | fond de l'en-tête et couleur des titres |
+| `--pg-bg`, `--pg-surface` | fond de page, fond des cartes et tableaux |
+| `--pg-text`, `--pg-muted`, `--pg-border` | texte, texte secondaire, bordures |
+| `--pg-danger`, `--pg-danger-soft` | pastille d'état (ex. « Décédé le… ») et messages d'erreur |
+| `--pg-radius`, `--pg-font` | arrondi des cartes, police |
+
+Les libellés, colonnes des tableaux, colonnes de recherche et pastille d'état se règlent dans `overrides.json` (voir [CLAUDE.md](CLAUDE.md)).
+
 ## Tests
 
 ```bash
-./mvnw verify                  # 100 tests Java (Testcontainers : Docker requis)
+./mvnw verify                  # 149 tests Java (Testcontainers : Docker requis)
 npm test -w engine/engine-ui   # tests des composants React (Vitest)
 ```
 
 ## Feuille de route
 
 - [x] **Lot 1 — socle moteur** : analyse DDL, détection des liens, API de lecture, composants React, démo
-- [ ] Recherche plein texte et listes de valeurs
+- [x] **Lot 2 — ergonomie et recherche** : thème, accueil recherche + tuiles, recherche multi-tables, listes en tableaux, fiche « dossier »
+- [ ] Listes de valeurs
 - [ ] Aperçu au survol et vue chronologique
-- [ ] Rapport des index manquants pour les gros volumes
+- [x] Script des index recommandés pour les gros volumes (`index-script`, à remettre au DBA)
 - [ ] Suppression logique et purge RGPD (via script DBA)
 - [ ] Journalisation des consultations et authentification
 - [ ] Analyse connectée directement à Oracle
@@ -127,6 +153,7 @@ npm test -w engine/engine-ui   # tests des composants React (Vitest)
 
 - [Conception](docs/superpowers/specs/2026-11-17-generateur-portail-historique-design.md)
 - [Plan du lot 1](docs/superpowers/plans/2026-11-17-lot1-socle-moteur.md)
+- [Conception du lot 2](docs/superpowers/specs/2026-11-27-lot2-ergonomie-recherche-design.md) · [Plan du lot 2](docs/superpowers/plans/2026-11-27-lot2-ergonomie-recherche.md)
 - [CLAUDE.md](CLAUDE.md) — commandes détaillées et règles d'architecture
 
 ---
