@@ -8,6 +8,7 @@ import fr.portailgen.api.dto.TablePage;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaShortcut;
 import fr.portailgen.core.model.MetaTable;
 import java.math.BigDecimal;
 import java.text.Collator;
@@ -86,6 +87,39 @@ public final class TablePages {
   public TablePage page(MetaTable t, Page<Map<String, Object>> p) {
     return new TablePage(columns(t), p.items().stream().map(r -> summary(t, r)).toList(), p.page(), p.size(),
         p.total());
+  }
+
+  /**
+   * Page d'un raccourci : colonnes de via (« via:COLONNE », sans lien) puis colonnes de liste de la cible ; l'id de
+   * chaque ligne est celui de la ligne cible.
+   */
+  public TablePage shortcutPage(MetaShortcut s, Page<Map<String, Object>> p) {
+    MetaTable via = model.table(s.via()).orElseThrow(() -> new UnknownObjectException("Table inconnue"));
+    MetaTable target = model.table(s.targetTable()).orElseThrow(() -> new UnknownObjectException("Table inconnue"));
+    List<ColumnInfo> targetCols = columns(target);
+    java.util.Set<String> targetLabels = new java.util.HashSet<>();
+    targetCols.forEach(c -> targetLabels.add(c.label()));
+    List<ColumnInfo> cols = new ArrayList<>();
+    for (String name : s.viaColumns()) {
+      MetaColumn c = via.columns().stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
+      String label = c == null ? name : c.label();
+      if (targetLabels.contains(label)) {
+        label = label + " (" + via.label() + ")";
+      }
+      cols.add(new ColumnInfo("via:" + name, label, c == null ? "STRING" : c.type().name()));
+    }
+    cols.addAll(targetCols);
+    List<RowSummary> items = new ArrayList<>();
+    for (Map<String, Object> row : p.items()) {
+      RowSummary base = summary(target, row);
+      List<Cell> cells = new ArrayList<>();
+      for (String name : s.viaColumns()) {
+        cells.add(new Cell(json(row.get("via:" + name)), null));
+      }
+      cells.addAll(base.values());
+      items.add(new RowSummary(base.id(), base.display(), cells));
+    }
+    return new TablePage(cols, items, p.page(), p.size(), p.total());
   }
 
   /** Cible navigable par colonne de départ de lien sortant (premier lien utilisable de la colonne). */

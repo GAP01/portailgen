@@ -10,6 +10,7 @@ import fr.portailgen.api.dto.BadgeValue;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaShortcut;
 import fr.portailgen.core.model.MetaTable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -192,9 +193,10 @@ public class ObjetsController {
     List<Relation> children = new ArrayList<>();
     List<MetaLink> childLinks = new ArrayList<>();
     Set<String> seen = new HashSet<>();
+    List<MetaShortcut> shortcuts = model.shortcutsFrom(t.name());
     for (MetaLink l : model.linksTo(t.name())) {
       MetaTable child = model.table(l.fromTable()).orElse(null);
-      if (child == null || !seen.add(l.id())) {
+      if (child == null || !seen.add(l.id()) || replacedByShortcut(shortcuts, l)) {
         continue;
       }
       childLinks.add(l);
@@ -206,9 +208,21 @@ public class ObjetsController {
     Comparator<Relation> byLabel = Comparator.comparing(Relation::label, TablePages.LABEL_ORDER);
     parents.sort(byLabel);
     children.sort(byLabel);
-    List<Relation> all = new ArrayList<>(parents);
+    List<Relation> all = new ArrayList<>();
+    for (MetaShortcut s : shortcuts.stream()
+        .sorted(Comparator.comparing(MetaShortcut::label, TablePages.LABEL_ORDER)).toList()) {
+      all.add(new Relation(s.id(), "SHORTCUT", s.targetTable(), s.label(), "SHORTCUT",
+          repo.countShortcut(s, pk), null));
+    }
+    all.addAll(parents);
     all.addAll(children);
     return all;
+  }
+
+  /** Section enfants masquée : le lien via(fromColumn) -> table est celui d'un raccourci de la table. */
+  private static boolean replacedByShortcut(List<MetaShortcut> shortcuts, MetaLink l) {
+    return shortcuts.stream().anyMatch(s -> l.fromTable().equals(s.via()) && l.toTable().equals(s.table())
+        && l.fromColumns().equals(List.of(s.fromColumn())));
   }
 
   /**
@@ -242,6 +256,13 @@ public class ObjetsController {
       @RequestParam(defaultValue = "20") int size) {
     MetaTable t = table(table);
     load(t, id);
+    MetaShortcut shortcut = model.shortcuts().stream().filter(x -> x.id().equals(linkId)).findFirst().orElse(null);
+    if (shortcut != null) {
+      if (!shortcut.table().equals(t.name())) {
+        throw new UnknownObjectException("Lien inconnu");
+      }
+      return pages.shortcutPage(shortcut, repo.shortcut(shortcut, decode(id), clampPage(page), clampSize(size)));
+    }
     MetaLink l = model.links().stream().filter(x -> x.id().equals(linkId)).findFirst()
         .orElseThrow(() -> new UnknownObjectException("Lien inconnu"));
     MetaTable child = table(l.fromTable());

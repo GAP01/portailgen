@@ -3,6 +3,7 @@ package fr.portailgen.api;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaShortcut;
 import fr.portailgen.core.model.MetaTable;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -242,6 +243,51 @@ public final class RowRepository {
       return 0;
     }
     Long total = jdbc.queryForObject(sql.countChildren(child, l).sql(), Long.class, vals.toArray());
+    return total == null ? 0 : total;
+  }
+
+  /** Lien via(fromColumn) -> table du raccourci, qui donne la valeur à comparer. */
+  private MetaLink shortcutLink(MetaShortcut s) {
+    return model.linksFrom(s.via()).stream()
+        .filter(l -> l.toTable().equals(s.table()) && l.fromColumns().equals(List.of(s.fromColumn())))
+        .findFirst().orElseThrow(() -> new UnknownObjectException("Lien inconnu : " + s.id()));
+  }
+
+  private List<Object> shortcutParams(MetaShortcut s, List<String> parentPk) {
+    MetaLink l = shortcutLink(s);
+    return toChildParams(table(s.via()), l, parentValues(table(s.table()), l, parentPk));
+  }
+
+  /** Lignes de la cible atteintes à travers via, une par ligne de via ; colonnes de via sous « via:COLONNE ». */
+  public Page<Map<String, Object>> shortcut(MetaShortcut s, List<String> parentPk, int page, int size) {
+    checkPaging(page, size);
+    MetaTable via = table(s.via());
+    MetaTable target = table(s.targetTable());
+    List<Object> vals = shortcutParams(s, parentPk);
+    if (vals == null || sql.selectedColumns(target).isEmpty()) {
+      return new Page<>(List.of(), page, size, 0);
+    }
+    Long total = jdbc.queryForObject(sql.countShortcut(s, via, target).sql(), Long.class, vals.toArray());
+    if (total == null || total == 0 || (long) page * size >= total) {
+      return new Page<>(List.of(), page, size, total == null ? 0 : total);
+    }
+    var items = jdbc.query(sql.selectShortcut(s, via, target, page, size).sql(), (rs, i) -> {
+      Map<String, Object> row = mapRow(target, rs);
+      for (String c : s.viaColumns()) {
+        row.put("via:" + c, rs.getObject("via:" + c));
+      }
+      return row;
+    }, withPaging(vals, page, size));
+    return new Page<>(items, page, size, total);
+  }
+
+  public long countShortcut(MetaShortcut s, List<String> parentPk) {
+    List<Object> vals = shortcutParams(s, parentPk);
+    if (vals == null) {
+      return 0;
+    }
+    Long total = jdbc.queryForObject(sql.countShortcut(s, table(s.via()), table(s.targetTable())).sql(),
+        Long.class, vals.toArray());
     return total == null ? 0 : total;
   }
 }

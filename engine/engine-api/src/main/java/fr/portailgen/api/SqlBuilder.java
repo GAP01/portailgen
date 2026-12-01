@@ -4,6 +4,7 @@ import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaTable;
 import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaShortcut;
 import fr.portailgen.core.model.SqlType;
 import fr.portailgen.core.search.SearchNormalizer;
 import java.util.ArrayList;
@@ -112,6 +113,49 @@ public final class SqlBuilder {
   public Query countChildren(MetaTable child, MetaLink link) {
     return new Query("SELECT COUNT(*) FROM " + tbl(child.name()) + " WHERE " + where(link.fromColumns()),
         link.fromColumns());
+  }
+
+  /** Colonne de la cible jointe : celle du lien via(toColumn), à défaut la clé primaire de la cible. */
+  private String joinColumn(MetaShortcut s, MetaTable target) {
+    if (model != null) {
+      for (MetaLink l : model.linksFrom(s.via())) {
+        if (l.toTable().equals(target.name()) && l.fromColumns().equals(List.of(s.toColumn()))
+            && l.toColumns().size() == 1) {
+          return l.toColumns().get(0);
+        }
+      }
+    }
+    return target.primaryKey().get(0);
+  }
+
+  private String shortcutFrom(MetaShortcut s, MetaTable via, MetaTable target) {
+    return " FROM " + tbl(via.name()) + " v JOIN " + tbl(target.name()) + " t ON t." + quote(joinColumn(s, target))
+        + " = v." + quote(s.toColumn()) + " WHERE v." + quote(s.fromColumn()) + " = ?";
+  }
+
+  /**
+   * Raccourci : une ligne par ligne de via liée à la fiche, avec la ligne cible ; colonnes de via aliasées
+   * {@code "via:<COLONNE>"}. Un seul paramètre lié (la valeur de fromColumn), puis LIMIT et OFFSET.
+   */
+  public Query selectShortcut(MetaShortcut s, MetaTable via, MetaTable target, int page, int size) {
+    List<String> cols = new ArrayList<>();
+    for (MetaColumn c : selectedColumns(target)) {
+      cols.add("t." + quote(c.name()));
+    }
+    for (String c : s.viaColumns()) {
+      cols.add("v." + quote(c) + " AS " + quote("via:" + c));
+    }
+    List<String> order = new ArrayList<>();
+    target.primaryKey().forEach(c -> order.add("t." + quote(c)));
+    List<String> viaOrder = via.primaryKey().isEmpty() ? s.viaColumns() : via.primaryKey();
+    viaOrder.forEach(c -> order.add("v." + quote(c)));
+    String orderBy = order.isEmpty() ? "" : " ORDER BY " + String.join(", ", order);
+    return new Query("SELECT " + String.join(", ", cols) + shortcutFrom(s, via, target) + orderBy
+        + " LIMIT ? OFFSET ?", List.of(s.fromColumn()));
+  }
+
+  public Query countShortcut(MetaShortcut s, MetaTable via, MetaTable target) {
+    return new Query("SELECT COUNT(*)" + shortcutFrom(s, via, target), List.of(s.fromColumn()));
   }
 
   /** Valeurs de colonnes arbitraires (meme hors selection) de la ligne designee par sa cle. */

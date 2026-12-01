@@ -121,4 +121,26 @@ class SqlBuilderTest {
         "\"ID_PERSONNE\" LIMIT ? OFFSET ?").doesNotContain("dupont");
     assertThat(b.countSearch(personne, c).sql()).startsWith("SELECT COUNT(*) FROM \"PERSONNE\" WHERE ");
   }
+
+  @Test
+  void shortcutJoinsViaAndTargetWithOneBoundValue() {
+    var p = new MetaTable("PEPERSON", "Personne", List.of(col("ID", SqlType.INTEGER, false)), List.of("ID"), List.of());
+    var target = new MetaTable("CESTI", "Souscription",
+        List.of(col("ID", SqlType.INTEGER, false), col("NUM", SqlType.STRING, false)), List.of("ID"), List.of("NUM"));
+    var via = new MetaTable("CLADRROL", "Rôle", List.of(col("ID", SqlType.INTEGER, false), col("R_P", SqlType.INTEGER, false),
+        col("R_S", SqlType.INTEGER, false), col("DDEB", SqlType.DATE, false)), List.of("ID"), List.of());
+    var s = new fr.portailgen.core.model.MetaShortcut("id", "PEPERSON", "CLADRROL", "R_P", "R_S", "CESTI",
+        "Souscriptions", List.of("DDEB"));
+    var b = new SqlBuilder(null, "hist");
+    var q = b.selectShortcut(s, via, target, 0, 20);
+    assertThat(q.sql()).isEqualTo("SELECT t.\"ID\", t.\"NUM\", v.\"DDEB\" AS \"via:DDEB\""
+        + " FROM \"hist\".\"CLADRROL\" v JOIN \"hist\".\"CESTI\" t ON t.\"ID\" = v.\"R_S\""
+        + " WHERE v.\"R_P\" = ? ORDER BY t.\"ID\", v.\"ID\" LIMIT ? OFFSET ?");
+    assertThat(q.sql().chars().filter(ch -> ch == '?').count()).isEqualTo(3);
+    assertThat(q.paramColumns()).containsExactly("R_P");
+    var c = b.countShortcut(s, via, target);
+    assertThat(c.sql()).isEqualTo("SELECT COUNT(*) FROM \"hist\".\"CLADRROL\" v JOIN \"hist\".\"CESTI\" t"
+        + " ON t.\"ID\" = v.\"R_S\" WHERE v.\"R_P\" = ?");
+    assertThat(c.sql().chars().filter(ch -> ch == '?').count()).isEqualTo(1);
+  }
 }
