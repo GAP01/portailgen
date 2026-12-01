@@ -1,0 +1,337 @@
+{
+  "centralTable": "PEPERSON",
+  "shortcuts": [
+    {
+      "table": "PEPERSON",
+      "via": "CLADRROL",
+      "fromColumn": "ADO_R_PER_PROP",
+      "toColumn": "ADO_R_STI",
+      "label": "Souscriptions",
+      "viaColumns": ["ADO_DDATEFFROL", "ADO_DDATFINROL"]
+    },
+    {
+      "table": "CESTI",
+      "via": "CLADRROL",
+      "fromColumn": "ADO_R_STI",
+      "toColumn": "ADO_R_PER_PROP",
+      "label": "Personnes",
+      "viaColumns": ["ADO_DDATEFFROL", "ADO_DDATFINROL"]
+    }
+  ],
+  "tables": {
+    "PEPERSON": {
+      "label": "Personne",
+      "displayColumns": ["PER_VNOM", "PER_VPRN"],
+      "listColumns": ["PER_IIDE", "PER_VNOM", "PER_VPRN", "PER_DDATNAI", "PER_VNUMTELPOR", "PER_VPRMLGNADR", "PER_DDATDEC"],
+      "searchColumns": ["PER_VNOM", "PER_VPRN"],
+      "badge": { "column": "PER_DDATDEC", "text": "Décédé le {value}" },
+      "columns": {
+        "PER_VNOM": { "fake": "nom" },
+        "PER_VPRN": { "fake": "prenom" },
+        "PER_DDATNAI": { "label": "Date de naissance", "fake": "dateNaissance" },
+        "PER_DDATDEB": { "fake": "datePassee" },
+        "PER_DDATFIN": { "label": "Date de fin", "fake": "dateFin", "fakeValues": ["PER_DDATDEB"] },
+        "PER_DCDATSOR": { "fake": "dateFin", "fakeValues": ["PER_DDATDEB"] },
+        "PER_DDDMUTIDES": { "label": "Dernière mise à jour de l'interlocuteur" },
+        "PER_DDATDEC": { "fake": "dateFin", "fakeValues": ["PER_DDATNAI"] },
+        "PER_VNUMTELPOR": { "fake": "telephone" },
+        "PER_VNUMTELPER": { "label": "Téléphone privé", "fake": "telephone" },
+        "PER_VNUMFAX": { "fake": "telephone" },
+        "PER_VEMAIL": { "label": "Adresse e-mail", "fake": "email" },
+        "PER_VPRMLGNADR": { "label": "Première ligne d'adresse", "fake": "adresse" },
+        "PER_VUTIDES": { "fake": "nom" },
+        "PER_VHORTEL": { "fakeValues": ["9h-12h", "12h-14h", "14h-18h", "18h-20h"] },
+        "PER_VCODNTL": { "fakeValues": ["FRA", "FRA", "FRA", "BEL", "ESP", "ITA", "PRT"] },
+        "PER_CFAMVIE": { "fakeValues": ["FV1", "FV2", "FV3"] },
+        "PER_IFU": { "fakeValues": ["0", "1"] },
+        "PER_EDCD": { "hidden": true },
+        "PER_IANNNAI": { "hidden": true },
+        "PER_CIDEUTI": { "hidden": true },
+        "PER_DDATDERHIS": { "hidden": true },
+        "PER_DDATMAJ": { "hidden": true },
+        "PER_DDATSAI": { "hidden": true },
+        "PER_INBRACTCOM": { "hidden": true },
+        "PER_INBRADR": { "hidden": true },
+        "PER_INBRDEM": { "hidden": true },
+        "PER_INBRDMC": { "hidden": true },
+        "PER_INBRDRG": { "hidden": true },
+        "PER_INBRIMP": { "hidden": true },
+        "PER_INBRINC": { "hidden": true },
+        "PER_INBRINDPER": { "hidden": true },
+        "PER_INBRINDROL": { "hidden": true },
+        "PER_INBRLIE": { "hidden": true },
+        "PER_INBRMNT": { "hidden": true },
+        "PER_INBRPRF": { "hidden": true },
+        "PER_INBRRELPER": { "hidden": true },
+        "PER_INBRROL": { "hidden": true },
+        "PER_INBRROLPCT": { "hidden": true },
+        "PER_INBRROLSTE": { "hidden": true },
+        "PER_INBRSHT": { "hidden": true },
+        "PER_INBRSTEREFGP": { "hidden": true },
+        "PER_INBRUTISOC": { "hidden": true }
+      }
+    },
+    "PEPHYSIQ": {
+      "label": "Personne physique",
+      "displayColumns": ["PER_IIDE"],
+      "listColumns": ["PER_IIDE", "PHY_VLIEUNAI", "PHY_VLIBPROF", "PHY_ESITFAM", "PHY_VNOMJEUFLL"],
+      "searchColumns": [],
+      "seed": { "mainParent": "PER_IIDE" },
+      "columns": {
+        "PHY_VLIEUNAI": { "fake": "ville" },
+        "PHY_VLIEUDEC": { "fake": "ville" },
+        "PHY_VLIEUDEL": { "fake": "ville" },
+        "PHY_VNOMJEUFLL": { "fake": "nom" },
+        "PHY_VNUMTELPRF": { "label": "Téléphone professionnel", "fake": "telephone" },
+        "PHY_VHORTELPRF": { "fakeValues": ["9h-12h", "12h-14h", "14h-18h", "18h-20h"] },
+        "PHY_VLIBAUTDEL": { "fakeValues": ["Préfecture", "Sous-préfecture", "Mairie"] },
+        "PHY_VLIBPAT": { "fakeValues": ["Moins de 50 000 €", "De 50 000 à 150 000 €", "Plus de 150 000 €"] },
+        "PHY_VLIBPROF": { "fakeValues": ["Enseignant", "Cadre", "Employé", "Artisan", "Retraité", "Agriculteur", "Profession libérale", "Commerçant"] },
+        "PHY_VTIN": { "fake": "code" },
+        "PHY_NSTATUSPER": { "fakeValues": ["NON-US", "NON-US", "NON-US", "US"] },
+        "PHY_TRANCHEPATF": { "fakeValues": ["T1", "T2", "T3", "T4"] },
+        "PHY_TRANCHERNMF": { "fakeValues": ["T1", "T2", "T3", "T4"] },
+        "PHY_ICPT2011": { "fakeValues": ["0", "1", "2"] },
+        "PHY_ILIECCB": { "fakeValues": ["0", "0", "1"] },
+        "PHY_ILIECJT": { "fakeValues": ["0", "1", "1"] },
+        "PHY_INBRESIDENCE": { "fakeValues": ["0", "0", "0", "1"] },
+        "PHY_INBRLIEENF": { "label": "Nombre d'enfants", "fakeValues": ["0", "1", "2", "3"] },
+        "PHY_IINDCPAT": { "fakeValues": ["0", "1"] }
+      }
+    },
+    "CESTI": {
+      "label": "Souscription",
+      "displayColumns": ["STI_IIDE"],
+      "listColumns": ["STI_IIDE", "STIRCNUMSOC", "STIRCCODPROCOM", "STIRCTYPFISC", "STI_DDATSIG", "STI_DDATEFF", "STI_FCUMVRSORI"],
+      "searchColumns": ["STI_IIDE", "STIRCNUMSOC"],
+      "columns": {
+        "STI_IIDE": { "label": "N° de souscription" },
+        "STIRCNUMSOC": { "label": "N° sociétaire", "fakeValues": ["6956527", "5113057", "7483916", "9560327", "1961206", "7147033", "3905804", "3964397", "1169803", "5381707", "9639996", "2347126", "8560678", "8059868", "4521820", "1345129", "9886073", "3142524", "8726425", "9053791", "4454975", "6677961", "5003627", "2123729", "9433628", "8553530", "1673774", "7945167", "5544179", "9005350"] },
+        "STIRCCODPROCOM": { "fakeValues": ["EPV01", "RTR02", "CAP03", "PAT04", "TRA05"] },
+        "STIRCCODLGN": { "fakeValues": ["EPAR", "RETR", "PREV"] },
+        "STIRCTYPFISC": { "fakeValues": ["AV", "PEP", "PERP", "CAPI"] },
+        "STIRCTYPPROT": { "fakeValues": ["MONO", "MULTI"] },
+        "STIRCTYPVERS": { "fakeValues": ["LIB", "PRG", "UNI"] },
+        "STI_BLOCCPBL": { "fakeValues": ["N", "N", "N", "O"] },
+        "STI_VCSP": { "fakeValues": ["CAD", "EMP", "RET", "ART", "PLI"] },
+        "STI_DDATSIG": { "label": "Date de signature" },
+        "STI_DDATEFF": { "label": "Date d'effet" },
+        "STI_DDATORI": { "label": "Date d'origine" },
+        "STI_FCUMVRSORI": { "label": "Cumul des versements d'origine", "fake": "montant" },
+        "STI_INBRARB": { "label": "Nombre d'arbitrages", "fakeValues": ["0", "1", "2", "3"] },
+        "STI_INBRVRSDRG": { "fakeValues": ["0", "1", "2"] },
+        "STI_ICTRHAND": { "fakeValues": ["0", "1"] },
+        "STI_FPRCSECU": { "hidden": true },
+        "STI_CIDEUTI1": { "hidden": true },
+        "STI_CIDEUTI2": { "hidden": true },
+        "STI_DDATMAJ": { "hidden": true },
+        "STI_DDATSAI": { "hidden": true }
+      }
+    },
+    "CLADRROL": {
+      "label": "Adresse rôle",
+      "seed": { "mainParent": "ADO_R_PER_PROP", "minPerParent": 1 },
+      "searchColumns": [],
+      "listColumns": ["ADO_IIDE", "ADO_R_PER_PROP", "ADO_R_STI", "ADO_R_PRL", "ADO_R_ADR", "ADO_DDATEFFROL", "ADO_DDATFINROL"],
+      "columns": {
+        "ADO_IIDE": { "label": "Identifiant" },
+        "ADO_R_PER_PROP": { "label": "Personne" },
+        "ADO_R_STI": { "label": "Souscription" },
+        "ADO_R_PRL": { "label": "Rôle" },
+        "ADO_R_ADR": { "label": "Adresse" },
+        "ADO_DDATEFFADR": { "label": "Date d'effet de l'adresse" },
+        "ADO_DDATEFFROL": { "label": "Date d'effet du rôle", "fake": "datePassee" },
+        "ADO_DDATFINROL": { "label": "Date de fin du rôle", "fake": "dateFin", "fakeValues": ["ADO_DDATEFFROL"] },
+        "ADO_DDATDERHIS": { "hidden": true }
+      }
+    },
+    "CEEMI": {
+      "label": "Émission",
+      "displayColumns": ["EMIRCCODOP1", "EMI_DDATEFF"],
+      "listColumns": ["EMI_IIDE", "EMIRCCODOP1", "EMIRCCODJRN", "EMI_DDATEFF", "EMI_DDATCPT", "EMI_FMONPAI", "EMI_FMONINV"],
+      "searchColumns": [],
+      "seed": { "mainParent": "EMI_R_STI_LIESTI", "minPerParent": 1 },
+      "columns": {
+        "EMI_IIDE": { "label": "N° d'émission" },
+        "EMIRCCODOP1": { "label": "Code opération 1", "fakeValues": ["VER", "VER", "RPA", "RTO", "ARB", "AVA", "TRF"] },
+        "EMIRCCODOP2": { "label": "Code opération 2", "fakeValues": ["LIB", "PRG", "INI"] },
+        "EMIRCCODJRN": { "fakeValues": ["JVE", "JRA", "JAR"] },
+        "EMI_DDATEFF": { "label": "Date d'effet" },
+        "EMI_DDATCPT": { "label": "Date comptable" },
+        "EMI_FMONPAI": { "fake": "montant" },
+        "EMI_FMONINV": { "label": "Montant investi", "fake": "montant" },
+        "EMI_CCODMTFEXO": { "label": "Motif d'exonération" },
+        "EMI_R_STI_LIESTI": { "label": "Souscription" },
+        "EMI_R_OPE_OPETEC": { "label": "Opération technique" },
+        "EMI_VBURMAAEME": { "fake": "ville" },
+        "EMI_VBURMAAPDT": { "fake": "ville" },
+        "EMI_VBURMAAPSC": { "fake": "ville" },
+        "EMI_FTAUCDTIMP": { "hidden": true },
+        "EMI_FTAUIMPINF60": { "hidden": true },
+        "EMI_FTAUPFL": { "hidden": true },
+        "EMI_CIDEUTI1": { "hidden": true },
+        "EMI_CIDEUTI2": { "hidden": true },
+        "EMI_DDATMAJ": { "hidden": true },
+        "EMI_DDATSAI": { "hidden": true }
+      }
+    },
+    "CEMVTTST": {
+      "label": "Mouvement technique",
+      "displayColumns": ["MST_CCODOP1", "MSTRDDATEFF"],
+      "listColumns": ["MST_IIDE", "MST_CCODOP1", "MSTRDDATEFF", "MST_DDATVAL", "MST_CCODPROTEC", "MST_FMONIVS", "MST_INBRUNICPT"],
+      "searchColumns": [],
+      "seed": { "mainParent": "MST_R_EMI_GENMVT", "minPerParent": 1 },
+      "columns": {
+        "MST_IIDE": { "label": "N° de mouvement" },
+        "MST_CCODOP1": { "fakeValues": ["VER", "VER", "RPA", "RTO", "ARB", "AVA", "TRF"] },
+        "MST_CCODOP2": { "fakeValues": ["LIB", "PRG", "INI"] },
+        "MSTRCCODJRN": { "fakeValues": ["JVE", "JRA", "JAR"] },
+        "MSTRDDATEFF": { "label": "Date d'effet" },
+        "MST_DDATVAL": { "label": "Date de valeur" },
+        "MST_CCODPROTEC": { "label": "Support", "fakeValues": ["FEUR", "FUC1", "FUC2", "FIMM"] },
+        "MST_FMONIVS": { "label": "Montant investi / désinvesti", "fake": "montant" },
+        "MST_INBRUNICPT": { "label": "Nombre d'UC investies / désinvesties" },
+        "MST_CCODMTFEXO": { "label": "Motif d'exonération" },
+        "MST_IANNVAL": { "fakeValues": ["2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025"] },
+        "MST_R_EMI_GENMVT": { "label": "Émission" },
+        "MST_FPRFIVS": { "hidden": true },
+        "MST_CIDEUTI1": { "hidden": true },
+        "MST_CIDEUTI2": { "hidden": true },
+        "MST_DDATMAJ": { "hidden": true },
+        "MST_DDATSAI": { "hidden": true }
+      }
+    },
+    "PEADRESS": {
+      "label": "Adresse",
+      "displayColumns": ["ADRRVPRMLGNADR", "ADR_VBURDST"],
+      "listColumns": ["ADR_IIDE", "ADRRVPRMLGNADR", "ADR_VLG4", "ADR_CCODPOS", "ADR_VBURDST", "ADR_ETYPUSA"],
+      "searchColumns": [],
+      "columns": {
+        "ADRRVPRMLGNADR": { "label": "Première ligne d'adresse", "fake": "adresse" },
+        "ADR_VLG2": { "fakeValues": ["Bâtiment A", "Bâtiment B", "Résidence Les Pins", "Appartement 12"] },
+        "ADR_VLG3": { "fakeValues": ["Escalier 2", "Porte 4", "3e étage"] },
+        "ADR_VLG4": { "fake": "adresse" },
+        "ADR_VLG5": { "fakeValues": ["Lieu-dit Les Granges", "Hameau du Bois", "BP 42"] },
+        "ADR_CCODPOS": { "fake": "codePostal" },
+        "ADR_VBURDST": { "label": "Bureau distributeur", "fake": "ville" },
+        "ADR_ETYPUSA": { "label": "Usage de l'adresse" },
+        "ADR_R_PER_POSADR": { "label": "Personne" },
+        "ADR_CIDEUTI": { "hidden": true },
+        "ADR_DDATDERHIS": { "hidden": true },
+        "ADR_DDATMAJ": { "hidden": true },
+        "ADR_DDATSAI": { "hidden": true }
+      }
+    },
+    "PEDMCBAN": {
+      "label": "Domiciliation bancaire",
+      "displayColumns": ["DMC_VNOMETB", "DMC_CCODIBAN"],
+      "listColumns": ["DMC_IIDE", "DMC_VLIBTIT", "DMC_VNOMETB", "DMC_CCODIBAN", "DMC_CCODBIC", "DMC_ESTU"],
+      "searchColumns": [],
+      "seed": { "mainParent": "DMC_R_PER_POSDOM" },
+      "columns": {
+        "DMC_CCODIBAN": { "fake": "iban" },
+        "DMC_CCODBIC": { "label": "Code BIC", "fakeValues": ["BQOUFRPPXXX", "BQCEFR2AXXX", "CRRGFRPPXXX", "BQALFR2GXXX"] },
+        "DMC_CCODETB": { "label": "Code établissement" },
+        "DMC_CCODGUI": { "label": "Code guichet" },
+        "DMC_VLIBTIT": { "fake": "nom" },
+        "DMC_VNOMETB": { "fakeValues": ["Banque de l'Ouest", "Banque du Centre", "Banque Atlantique", "Crédit Régional", "Banque des Alpes"] },
+        "DMC_VDMCGUI": { "fake": "ville" },
+        "DMC_R_PER_POSDOM": { "label": "Personne" },
+        "DMC_CIDEUTI": { "hidden": true },
+        "DMC_DDATDERHIS": { "hidden": true },
+        "DMC_DDATMAJ": { "hidden": true },
+        "DMC_DDATSAI": { "hidden": true }
+      }
+    },
+    "PEMANDAT": {
+      "label": "Mandat",
+      "displayColumns": ["MND_VRUM"],
+      "searchColumns": [],
+      "columns": {
+        "MND_VRUM": { "fake": "code" },
+        "MND_CCODIBANANC": { "fake": "iban" },
+        "MND_CCODBICANC": { "fakeValues": ["BQOUFRPPXXX", "BQCEFR2AXXX", "CRRGFRPPXXX"] },
+        "MND_DDATSIG": { "label": "Date de signature" },
+        "MND_DDATFIN": { "label": "Fin de validité", "fake": "dateFin", "fakeValues": ["MND_DDATSIG"] },
+        "MND_CIDEUTI": { "hidden": true },
+        "MND_DDATMAJ": { "hidden": true },
+        "MND_DDATSAI": { "hidden": true }
+      }
+    },
+    "PEPERROL": {
+      "label": "Rôle de la personne",
+      "searchColumns": [],
+      "columns": {
+        "PRL_IIDE": { "label": "N° de rôle" },
+        "PRL_INUMEXT": { "label": "N° externe" },
+        "PRL_DDATFIN": { "fake": "dateFin", "fakeValues": ["PRL_DDATDEB"] },
+        "PRL_CIDEUTI1": { "hidden": true },
+        "PRL_DDATMAJ": { "hidden": true },
+        "PRL_DDATSAI": { "hidden": true }
+      }
+    },
+    "CEDEM": {
+      "label": "Demande",
+      "displayColumns": ["DEM_CTYPCORB", "DEM_IIDE"],
+      "listColumns": ["DEM_IIDE", "DEM_CTYPCORB", "DEM_DDATRELANCE", "DEM_DDATFIN", "DEM_EETA", "DEM_VCMT"],
+      "searchColumns": [],
+      "columns": {
+        "DEM_IIDE": { "label": "N° de demande" },
+        "DEM_CTYPCORB": { "fakeValues": ["RACH", "VERS", "ARBI", "BENE", "ADRS"] },
+        "DEM_VCMT": { "fakeValues": ["Demande traitée", "Pièce justificative reçue", "Relance envoyée", "Dossier complet", "En attente de signature"] },
+        "DEM_ICPTCRRVRG": { "fakeValues": ["0", "0", "1", "2"] },
+        "DEM_R_PER_CONCER": { "label": "Personne concernée" },
+        "DEM_CIDEUTI": { "hidden": true },
+        "DEM_DDATMAJ": { "hidden": true },
+        "DEM_DDATSAI": { "hidden": true }
+      }
+    },
+    "CLTRANS": {
+      "label": "Transaction",
+      "displayColumns": ["TRA_IIDE"],
+      "listColumns": ["TRA_IIDE", "TRA_R_TRC_TRACON", "TRA_DDATDEB", "TRA_DDATFIN", "TRA_EETATRA", "TRA_ORIGINE"],
+      "searchColumns": [],
+      "seed": { "mainParent": "TRA_R_DEM_TRADEM" },
+      "columns": {
+        "TRA_IIDE": { "label": "N° de transaction" },
+        "TRA_R_DEM_TRADEM": { "label": "Demande" },
+        "TRA_DDATFIN": { "fake": "dateFin", "fakeValues": ["TRA_DDATDEB"] },
+        "TRA_ORIGINE": { "fakeValues": ["WEB", "COURRIER", "AGENCE", "TELEPHONE"] },
+        "TRA_TABLEMEDIA": { "fake": "code" },
+        "TRA_TRIGRMMEDIA": { "fake": "code" },
+        "TRA_CIDEUTI": { "hidden": true },
+        "TRA_DDATMAJ": { "hidden": true },
+        "TRA_DDATSAI": { "hidden": true }
+      }
+    },
+    "CETRACON": {
+      "label": "Transaction connue",
+      "displayColumns": ["TRC_VLIBTRACON"],
+      "listColumns": ["TRC_CCODTRACON", "TRC_VLIBTRACON", "TRC_CTYPCSTI", "TRC_CFAMVIE", "TRC_ETYPRELA"],
+      "searchColumns": [],
+      "columns": {
+        "TRC_VLIBTRACON": { "fakeValues": ["Versement libre", "Rachat partiel", "Rachat total", "Arbitrage", "Changement de bénéficiaire", "Avance", "Changement d'adresse"] },
+        "TRC_VNUMSCE": { "fake": "code" },
+        "TRC_VPNTSYN": { "fake": "code" },
+        "TRC_AUTO": { "fakeValues": ["O", "N"] },
+        "TRC_PREFERENCE": { "fake": "code" }
+      }
+    },
+    "CEOPE": {
+      "label": "Opération",
+      "displayColumns": ["OPE_IIDE"],
+      "searchColumns": [],
+      "seed": { "mainParent": "OPE_R_TRA_INDUITEPAR" },
+      "columns": {
+        "OPE_IIDE": { "label": "N° d'opération" },
+        "OPE_DDATDEB": { "label": "Date de début" },
+        "OPE_DDATFIN": { "label": "Date de fin", "fake": "dateFin", "fakeValues": ["OPE_DDATDEB"] },
+        "OPE_VCMT": { "fakeValues": ["Opération validée", "Saisie automatique", "Contrôle effectué", "Régularisation"] },
+        "OPE_R_TRA_INDUITEPAR": { "label": "Transaction" },
+        "OPE_CIDEUTI1": { "hidden": true },
+        "OPE_DDATMAJ": { "hidden": true },
+        "OPE_DDATSAI": { "hidden": true }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5434/sioucs
+    username: sioucs
+    password: sioucs
+    hikari:
+      read-only: true
+portail:
+  metamodel: ../metamodel.json
+server:
+  port: 8081

@@ -10,7 +10,7 @@ Portailgen lit le modèle de données d'une base (scripts SQL de création de ta
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-4-6DB33F?logo=springboot)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql)
-![Statut](https://img.shields.io/badge/statut-POC_%C2%B7_lot_2-yellow)
+![Statut](https://img.shields.io/badge/statut-POC_%C2%B7_lot_3-yellow)
 
 </div>
 
@@ -66,11 +66,13 @@ engine/                     le moteur, réutilisable
 ├── engine-cli              portail-cli.jar : commandes `analyse`, `seed` et `index-script`
 └── engine-ui               composants React et thème CSS (@portailgen/engine-ui)
 
-clients/demo/               un projet client : uniquement de la configuration
+clients/demo/               un projet client : uniquement de la configuration (DDL Oracle)
 ├── ddl/                    schéma d'exemple (historique assurance vie)
 ├── overrides.json          corrections manuelles
 ├── backend/  frontend/     câblage Spring Boot et Vite
 └── docker-compose.yml      PostgreSQL de démonstration
+
+clients/sioucs/             un second projet client, généré depuis le MCD NatStar de SIOUCS
 ```
 
 Le moteur et le projet client sont séparés : livrer un nouveau portail revient à fournir un DDL, un `overrides.json` et quelques lignes de câblage.
@@ -98,6 +100,33 @@ java -jar engine/engine-cli/target/portail-cli.jar seed \
 ./mvnw -pl clients/demo/backend spring-boot:run      # http://localhost:8080
 npm install && npm run dev -w clients/demo/frontend  # http://localhost:5173
 ```
+
+## Générer un portail depuis un MCD NatStar
+
+Troisième source d'analyse, après le DDL Oracle et le schéma PostgreSQL connecté : l'export JSON du modèle objet NatStar (une entrée par classe, un attribut par colonne). Le lecteur ne connaît que ce format ; tout ce qui est propre au client va dans son `overrides.json`.
+
+- **Types** déduits du nom de colonne : trigramme retiré (`PER_VNOM` → `VNOM`), puis la lettre de type (`V`/`C` texte, `D` date, `I`/`E` entier, `F` décimal) ; autre lettre → texte, signalé.
+- **Clés et liens** : l'entrée `PRIMARY` donne la clé primaire, chaque `REFTO` une clé étrangère ; les `SETOF` et attributs `memory` sont ignorés ; une classe héritée (`inherit`) reprend la clé de son parent.
+- **Raccourcis** (`shortcuts` dans `overrides.json`) : une fiche Personne affiche directement ses « Souscriptions » à travers la table de rôles intermédiaire.
+- **Données de démonstration crédibles** : indications `fake` (nom, prénom, ville, IBAN, montant, date de fin…) et réglages `seed` (parent principal, minimum par parent) par table.
+
+Le projet [`clients/sioucs/`](clients/sioucs/) en est l'exemple (le MCD source n'est pas versionné) :
+
+```bash
+docker compose -f clients/sioucs/docker-compose.yml up -d          # PostgreSQL sur 5434
+java -jar engine/engine-cli/target/portail-cli.jar analyse --mcd "Doc de travail/MCD_SIOUCS_mini.json" \
+     --overrides clients/sioucs/overrides.json --out clients/sioucs/metamodel.json
+java -jar engine/engine-cli/target/portail-cli.jar seed --metamodel clients/sioucs/metamodel.json \
+     --jdbc-url jdbc:postgresql://localhost:5434/sioucs --user sioucs --password sioucs --rows 10000
+./mvnw -pl clients/sioucs/backend spring-boot:run                  # http://localhost:8081
+npm run dev -w clients/sioucs/frontend                             # http://localhost:5174
+```
+
+| Fiche Personne : ses souscriptions en tête | Fiche Souscription : personnes et émissions |
+|---|---|
+| ![Personne](docs/superpowers/plans/lot3-captures/03-fiche-personne.png) | ![Souscription](docs/superpowers/plans/lot3-captures/04-fiche-souscription.png) |
+
+Scénario complet (recherche par nom ou par numéro, émissions, mouvements techniques) : [`docs/superpowers/plans/lot3-captures/`](docs/superpowers/plans/lot3-captures/). Données entièrement fictives.
 
 ## Personnaliser le thème
 
@@ -134,7 +163,7 @@ Les libellés, colonnes des tableaux, colonnes de recherche et pastille d'état 
 ## Tests
 
 ```bash
-./mvnw verify                  # 160 tests Java (Testcontainers : Docker requis)
+./mvnw verify                  # tests Java (Testcontainers : Docker requis)
 npm test -w engine/engine-ui   # tests des composants React (Vitest)
 ```
 
@@ -142,6 +171,7 @@ npm test -w engine/engine-ui   # tests des composants React (Vitest)
 
 - [x] **Lot 1 — socle moteur** : analyse DDL, détection des liens, API de lecture, composants React, démo
 - [x] **Lot 2 — ergonomie et recherche** : thème, accueil recherche + tuiles, recherche multi-tables, listes en tableaux, fiche « dossier »
+- [x] **Lot 3 — MCD NatStar** : `analyse --mcd`, raccourcis à travers une table intermédiaire, données de démo crédibles, projet `clients/sioucs`
 - [ ] Listes de valeurs
 - [ ] Aperçu au survol et vue chronologique
 - [x] Script des index recommandés pour les gros volumes (`index-script`, à remettre au DBA)
@@ -154,6 +184,7 @@ npm test -w engine/engine-ui   # tests des composants React (Vitest)
 - [Conception](docs/superpowers/specs/2026-11-17-generateur-portail-historique-design.md)
 - [Plan du lot 1](docs/superpowers/plans/2026-11-17-lot1-socle-moteur.md)
 - [Conception du lot 2](docs/superpowers/specs/2026-11-27-lot2-ergonomie-recherche-design.md) · [Plan du lot 2](docs/superpowers/plans/2026-11-27-lot2-ergonomie-recherche.md)
+- [Conception du lot 3](docs/superpowers/specs/2026-12-01-lot3-mcd-sioucs-design.md) · [Plan du lot 3](docs/superpowers/plans/2026-12-01-lot3-mcd-sioucs.md)
 - [CLAUDE.md](CLAUDE.md) — commandes détaillées et règles d'architecture
 
 ---

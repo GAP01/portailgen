@@ -13,6 +13,7 @@
     <module>engine/engine-api</module>
     <module>engine/engine-cli</module>
     <module>clients/demo/backend</module>
+    <module>clients/sioucs/backend</module>
   </modules>
 
   <properties>
