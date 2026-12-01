@@ -41,7 +41,7 @@ export interface SearchGroup {
 export interface SearchResponse { q: string; groups: SearchGroup[]; direct: { table: string; id: string } | null }
 export interface RelationInfo {
   linkId: string;
-  direction: 'PARENT' | 'CHILDREN';
+  direction: 'PARENT' | 'CHILDREN' | 'SHORTCUT';
   table: string;
   label: string;
   kind: string;

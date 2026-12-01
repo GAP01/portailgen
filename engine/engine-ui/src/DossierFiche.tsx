@@ -68,7 +68,9 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
   if (data.status === 'notFound') return <NotFound />;
   if (data.status === 'error') return <ErrorMessage message={data.message} />;
   const { fiche, relations } = data;
-  const children = relations.filter((r) => r.direction === 'CHILDREN').sort(byKindThenLabel);
+  // Raccourcis d'abord (ordre de l'API), puis les relations enfants.
+  const shortcuts = relations.filter((r) => r.direction === 'SHORTCUT');
+  const children = [...shortcuts, ...relations.filter((r) => r.direction === 'CHILDREN').sort(byKindThenLabel)];
   const filled = children.filter((r) => r.count > 0);
   const empty = children.filter((r) => r.count === 0);
   return (

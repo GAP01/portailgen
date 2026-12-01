@@ -53,3 +53,26 @@ test('RelatedView : la page revient à 0 quand le lien change', async () => {
   rerender(<RelatedView api={api} table="PERSONNE" id="P1" linkId={L2} onOpen={vi.fn()} />);
   expect(await screen.findByText('Avenant A')).toBeTruthy();
 });
+
+test('vueCompleteDUnRaccourci', async () => {
+  const LS = 'PERSONNE(ID)>CLADRROL(ADO_R_PER_PROP,ADO_R_STI)';
+  const sp = (p: number) => ({
+    columns: [{ name: 'via:ROLE', label: 'Rôle', type: 'STRING' }],
+    items: [{ id: `S${p}`, display: `Souscription p${p}`, values: [{ value: `Souscription p${p}`, link: null }] }],
+    page: p, size: 20, total: 37,
+  });
+  const su = (p: number) => `/objets/PERSONNE/P1/relations/${encodeURIComponent(LS)}?page=${p}&size=20`;
+  stubFetch({
+    '/objets/PERSONNE/P1': fiche,
+    '/objets/PERSONNE/P1/relations': [{ linkId: LS, direction: 'SHORTCUT', table: 'CESTI', label: 'Souscriptions', kind: 'SHORTCUT', count: 37, id: null }],
+    [su(0)]: sp(0), [su(1)]: sp(1),
+  });
+  const onOpen = vi.fn();
+  render(<RelatedView api={api} table="PERSONNE" id="P1" linkId={LS} onOpen={onOpen} />);
+  expect(await screen.findByRole('heading', { level: 1, name: 'Souscriptions — DUPONT Jean' })).toBeTruthy();
+  expect(await screen.findByText('Souscription p0')).toBeTruthy();
+  expect(screen.getByText('1–20 sur 37')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Souscription p1' }));
+  expect(onOpen).toHaveBeenCalledWith('CESTI', 'S1');
+});

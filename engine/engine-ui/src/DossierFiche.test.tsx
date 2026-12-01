@@ -147,3 +147,29 @@ test('changement de fiche : la réponse périmée est ignorée', async () => {
   await new Promise((r) => setTimeout(r, 10));
   expect(screen.getByRole('heading', { level: 1, name: 'DUPONT Marie' })).toBeTruthy();
 });
+
+test('afficheLesRaccourcisEnTete', async () => {
+  const LS = 'PERSONNE(ID)>CLADRROL(ADO_R_PER_PROP,ADO_R_STI)';
+  stubFetch({
+    '/objets/PERSONNE/P1': fiche,
+    '/objets/PERSONNE/P1/relations': [
+      rel(LD, 'ADRESSE', 'Adresses', 'COMPOSITION', 2),
+      rel(LS, 'CESTI', 'Souscriptions', 'SHORTCUT', 3, 'SHORTCUT'),
+    ],
+    [childUrl(LD)]: childPage(2, 2),
+    [childUrl(LS)]: {
+      columns: [{ name: 'via:ROLE', label: 'Rôle', type: 'STRING' }],
+      items: [{ id: 'S1', display: 'Souscription 1', values: [{ value: 'Souscription 1', link: null }] }],
+      page: 0, size: 5, total: 3,
+    },
+  });
+  const onOpen = vi.fn();
+  render(<DossierFiche api={api} table="PERSONNE" id="P1" onOpen={onOpen} />);
+  const h2 = await screen.findAllByRole('heading', { level: 2 });
+  expect(h2.map((h) => h.textContent)).toEqual(['Souscriptions · 3', 'Adresses · 2']);
+  const sec = screen.getByRole('heading', { level: 2, name: 'Souscriptions · 3' }).closest('section') as HTMLElement;
+  fireEvent.click(await within(sec).findByRole('button', { name: 'Souscription 1' }));
+  expect(onOpen).toHaveBeenCalledWith('CESTI', 'S1');
+  expect(within(sec).getByRole('link', { name: 'Voir les 3' }).getAttribute('href'))
+    .toBe(toHash({ kind: 'related', table: 'PERSONNE', id: 'P1', linkId: LS }));
+});

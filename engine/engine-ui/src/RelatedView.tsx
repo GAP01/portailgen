@@ -23,7 +23,7 @@ export function RelatedView({ api, table, id, linkId, onOpen, onLoaded }: Relate
   if (data.status === 'loading') return <Loading />;
   if (data.status === 'notFound') return <NotFound />;
   if (data.status === 'error') return <ErrorMessage message={data.message} />;
-  const relation = data.relations.find((r) => r.direction === 'CHILDREN' && r.linkId === linkId);
+  const relation = data.relations.find((r) => (r.direction === 'CHILDREN' || r.direction === 'SHORTCUT') && r.linkId === linkId);
   if (!relation) return <NotFound />;
   return (
     <Content
