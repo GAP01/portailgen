@@ -324,5 +324,8 @@ class FakeDataGeneratorTest {
     assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DSEUL\" <= DATE '1990-01-01'")).isZero();
     // la colonne de début est déclarée après la colonne de fin : la fin reste postérieure
     assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DFIN\" <= \"DFN_DNAI\"")).isZero();
+    // dans la seconde moitié de l'intervalle début → aujourd'hui
+    assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DFIN\" - \"DFN_DNAI\" < (current_date - \"DFN_DNAI\") / 2"))
+        .isZero();
   }
 }

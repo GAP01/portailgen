@@ -116,9 +116,16 @@ final class FakeValues {
     };
   }
 
-  /** Date strictement postérieure à {@code from} et au plus aujourd'hui (aujourd'hui si {@code from} n'est pas passé). */
+  /**
+   * Date de fin : dans la seconde moitié de l'intervalle {@code ]from, aujourd'hui]} (pas de décès au berceau ni de
+   * rôle clos le lendemain) ; aujourd'hui si {@code from} n'est pas passé.
+   */
   Object after(MetaColumn c, LocalDate from) {
-    return at(c, from.isBefore(today) ? between(from.plusDays(1), today) : today);
+    if (!from.isBefore(today)) {
+      return at(c, today);
+    }
+    long half = ChronoUnit.DAYS.between(from, today) / 2;
+    return at(c, between(from.plusDays(Math.max(half, 1)), today));
   }
 
   private String pick(List<String> values) {
