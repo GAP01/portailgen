@@ -41,8 +41,8 @@ public final class FakeDataGenerator {
   private static final double NULL_LINK_RATE = 0.15;
   private static final double NULL_VALUE_RATE = 0.10;
   private static final double DEATH_RATE = 0.40;
-  /** Part des lignes dont une colonne {@code fake: dateDeces} est remplie (une minorité de décédés). */
-  private static final double FAKE_DEATH_RATE = 0.08;
+  /** Part des lignes dont une colonne {@code fake: dateFin} est remplie (les autres sont « en cours »). */
+  private static final double END_DATE_RATE = 0.10;
   private static final double CYCLE_UPDATE_RATE = 0.30;
   private static final LocalDate BIRTH_MIN = LocalDate.of(1920, 1, 1);
   private static final LocalDate BIRTH_MAX = LocalDate.of(1990, 12, 31);
@@ -287,7 +287,7 @@ public final class FakeDataGenerator {
       ColumnFake f = hint == null ? null : hint.columns().get(c.name());
       if (FakeValues.applies(f, c)) {
         rows.fake[i] = f;
-        rows.neverNull[i] = !isFakeDeath(f); // une date de décès reste vide pour la plupart des lignes
+        rows.neverNull[i] = !"dateFin".equals(f.fake()); // une date de fin reste le plus souvent vide
       } else if (mcd && (t.displayColumns().contains(c.name()) || t.searchColumns().contains(c.name()))) {
         rows.neverNull[i] = true;
       }
@@ -442,7 +442,7 @@ public final class FakeDataGenerator {
     Set<String> pk = new HashSet<>(t.primaryKey());
     boolean singlePk = t.primaryKey().size() == 1;
     for (int i = 0; i < n; i++) {
-      if (set[i] || isDeath(rows, i)) {
+      if (set[i] || isDeath(rows, i) || isEndDate(rows, i)) {
         continue;
       }
       MetaColumn c = t.columns().get(i);
@@ -461,8 +461,12 @@ public final class FakeDataGenerator {
       if (set[i] || !isDeath(rows, i)) {
         continue;
       }
-      v[i] = deathValue(rows, c, v, c.nullable() && !rows.neverNull[i],
-          rows.fake[i] == null ? DEATH_RATE : FAKE_DEATH_RATE);
+      v[i] = deathValue(t, c, v, c.nullable() && !rows.neverNull[i]);
+    }
+    for (int i = 0; i < n; i++) { // troisième passe : dates de fin (fake: dateFin), après leur date de début
+      if (!set[i] && isEndDate(rows, i)) {
+        v[i] = endValue(rows, t.columns().get(i), v, rows.fake[i]);
+      }
     }
 
     if (!t.primaryKey().isEmpty()) {
@@ -508,19 +512,29 @@ public final class FakeDataGenerator {
     return false;
   }
 
-  /** Date de décès (remplie en seconde passe) : jeton {@code DECES} sans indication, ou {@code fake: dateDeces}. */
+  /** Date de décès (remplie en seconde passe), sauf si une indication {@code fake} la régit. */
   private static boolean isDeath(Rows rows, int i) {
-    return rows.fake[i] == null ? isToken(rows.table.columns().get(i), "DECES") : isFakeDeath(rows.fake[i]);
+    return rows.fake[i] == null && isToken(rows.table.columns().get(i), "DECES");
   }
 
-  private static boolean isFakeDeath(ColumnFake f) {
-    return "dateDeces".equals(f.fake());
+  /** Date de fin ({@code fake: dateFin}), remplie après les autres colonnes de la ligne. */
+  private static boolean isEndDate(Rows rows, int i) {
+    return rows.fake[i] != null && "dateFin".equals(rows.fake[i].fake());
   }
 
-  /** Date de naissance : jeton {@code NAISS} ou indication {@code fake: dateNaissance}. */
-  private static boolean isBirth(Rows rows, int i) {
-    return isToken(rows.table.columns().get(i), "NAISS")
-        || rows.fake[i] != null && "dateNaissance".equals(rows.fake[i].fake());
+  /**
+   * Date de fin : vide pour la plupart des lignes (colonne nullable), sinon postérieure à la colonne de début
+   * nommée par {@code fakeValues[0]} (ou au 1er janvier 1990) et au plus aujourd'hui.
+   */
+  private Object endValue(Rows rows, MetaColumn c, Object[] v, ColumnFake f) {
+    if (c.nullable() && rnd.nextDouble() >= END_DATE_RATE) {
+      return null;
+    }
+    Integer start = f.values().isEmpty() ? null : rows.index.get(f.values().get(0));
+    Object s = start == null ? null : v[start];
+    LocalDate from = s instanceof LocalDate d ? d : s instanceof LocalDateTime dt ? dt.toLocalDate()
+        : FakeValues.PLAUSIBLE_MIN;
+    return fakes.after(c, from);
   }
 
   private static void markNull(Rows rows, MetaLink l, boolean[] set) {
@@ -645,13 +659,13 @@ public final class FakeDataGenerator {
     return BigDecimal.valueOf(rnd.nextDouble() * bound).setScale(scale, RoundingMode.DOWN);
   }
 
-  private Object deathValue(Rows rows, MetaColumn c, Object[] v, boolean nullable, double rate) {
-    if (nullable && rnd.nextDouble() >= rate) {
+  private Object deathValue(MetaTable t, MetaColumn c, Object[] v, boolean nullable) {
+    if (nullable && rnd.nextDouble() >= DEATH_RATE) {
       return null;
     }
     LocalDate birth = null;
-    for (int i = 0; i < rows.table.columns().size(); i++) {
-      if (isBirth(rows, i)) {
+    for (int i = 0; i < t.columns().size(); i++) {
+      if (isToken(t.columns().get(i), "NAISS")) {
         Object b = v[i];
         if (b instanceof LocalDate d) {
           birth = d;

@@ -152,6 +152,11 @@ public final class OverridesMerger {
           warnings.add("Indication ignorée : fake « " + fake + " » incompatible avec le type "
               + col.get().type() + " de « " + where + " » (types admis : "
               + MetaSeedHints.compatibleTypes(fake) + ").");
+        } else if ("dateFin".equals(fake) && co.fakeValues() != null && !co.fakeValues().isEmpty()
+            && t.get().columns().stream().noneMatch(c -> c.name().equals(co.fakeValues().get(0))
+                && MetaSeedHints.compatibleTypes("dateFin").contains(c.type()))) {
+          warnings.add("Indication ignorée : fake « dateFin » de « " + where + " » : la colonne de début « "
+              + co.fakeValues().get(0) + " » n'est pas une colonne de date de la table.");
         } else {
           fakes.put(ce.getKey(), new MetaSeedHints.ColumnFake(fake, co.fakeValues()));
         }

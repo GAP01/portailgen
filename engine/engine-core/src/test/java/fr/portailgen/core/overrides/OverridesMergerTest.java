@@ -329,6 +329,21 @@ class OverridesMergerTest {
   }
 
   @Test
+  void fakeDateFinColonneDeDebut() {
+    AnalysisReport sans = new OverridesMerger().merge(shortcutModel(true),
+        fakeOn("P", "NAISS", new Overrides.ColumnOverride(null, null, "dateFin", null)));
+    assertThat(sans.warnings()).isEmpty();
+    assertThat(sans.model().seedHints().tables().get("P").columns()).containsKey("NAISS");
+    for (String debut : List.of("NOM", "ABSENTE")) {
+      AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+          fakeOn("P", "NAISS", new Overrides.ColumnOverride(null, null, "dateFin", List.of(debut))));
+      assertThat(r.model().seedHints().tables()).as(debut).doesNotContainKey("P");
+      assertThat(r.warnings()).as(debut).hasSize(1);
+      assertThat(r.warnings().get(0)).contains("P.NAISS").contains(debut);
+    }
+  }
+
+  @Test
   void fakeInconnu() {
     AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
         fakeOn("P", "NOM", new Overrides.ColumnOverride(null, null, "licorne", null)));

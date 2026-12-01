@@ -42,7 +42,10 @@ public record Overrides(String centralTable, Map<String, TableOverride> tables,
     }
   }
 
-  /** {@code fake} : valeur de {@code MetaSeedHints.FAKES} ; {@code fakeValues} seul vaut {@code fake: "code"}. */
+  /**
+   * {@code fake} : valeur de {@code MetaSeedHints.FAKES} ; {@code fakeValues} seul vaut {@code fake: "code"} ;
+   * avec {@code fake: "dateFin"}, {@code fakeValues[0]} nomme la colonne de date de début.
+   */
   public record ColumnOverride(String label, Boolean hidden, String fake, List<String> fakeValues) {
     public ColumnOverride(String label, Boolean hidden) {
       this(label, hidden, null, null);

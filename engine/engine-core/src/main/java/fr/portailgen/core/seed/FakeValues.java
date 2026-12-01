@@ -90,7 +90,7 @@ final class FakeValues {
       case "iban" -> "FR76" + digits(23);
       case "montant" -> c.type() == SqlType.INTEGER ? (Object) (1L + rnd.nextInt(100_000)) : montant();
       case "dateNaissance" -> at(c, between(BIRTH_MIN, BIRTH_MAX));
-      case "datePassee", "dateDeces" -> at(c, between(PLAUSIBLE_MIN, today));
+      case "datePassee", "dateFin" -> at(c, between(PLAUSIBLE_MIN, today));
       default -> code(c, f.values());
     };
     return v instanceof String s ? truncate(c, s) : v;
@@ -114,6 +114,11 @@ final class FakeValues {
       case STRING -> "C".equals(McdTypeRule.typeLetter(c.name())) ? truncate(c, (String) code(c, List.of())) : null;
       default -> null;
     };
+  }
+
+  /** Date strictement postérieure à {@code from} et au plus aujourd'hui (aujourd'hui si {@code from} n'est pas passé). */
+  Object after(MetaColumn c, LocalDate from) {
+    return at(c, from.isBefore(today) ? between(from.plusDays(1), today) : today);
   }
 
   private String pick(List<String> values) {

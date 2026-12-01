@@ -306,16 +306,23 @@ class FakeDataGeneratorTest {
   }
 
   @Test
-  void fakeDateDecesMinoritaireApresNaissance() throws Exception {
-    MetaTable t = table("DCD", List.of(col("DCD_NID", SqlType.INTEGER, false),
-        col("DCD_DNAI", SqlType.DATE, true), col("DCD_DDEC", SqlType.DATE, true)),
-        List.of("DCD_NID"), List.of(), List.of());
-    seed(mcd(List.of(t), List.of(), "DCD", Map.of("DCD", new TableSeed(null, null, Map.of(
-        "DCD_DNAI", new ColumnFake("dateNaissance", null), "DCD_DDEC", new ColumnFake("dateDeces", null))))),
-        2000);
-    long deces = count("SELECT count(*) FROM \"DCD\" WHERE \"DCD_DDEC\" IS NOT NULL");
-    assertThat(deces).isBetween(60L, 400L);
-    assertThat(count("SELECT count(*) FROM \"DCD\" WHERE \"DCD_DDEC\" <= \"DCD_DNAI\""
-        + " OR \"DCD_DDEC\" > current_date")).isZero();
+  void fakeDateFinMinoritaireApresDebut() throws Exception {
+    MetaTable t = table("DFN", List.of(col("DFN_NID", SqlType.INTEGER, false),
+        col("DFN_DFIN", SqlType.DATE, true), col("DFN_DNAI", SqlType.DATE, true),
+        col("DFN_DSEUL", SqlType.DATE, true)),
+        List.of("DFN_NID"), List.of(), List.of());
+    seed(mcd(List.of(t), List.of(), "DFN", Map.of("DFN", new TableSeed(null, null, Map.of(
+        "DFN_DNAI", new ColumnFake("dateNaissance", null),
+        "DFN_DFIN", new ColumnFake("dateFin", List.of("DFN_DNAI")),
+        "DFN_DSEUL", new ColumnFake("dateFin", null))))), 2000);
+    for (String d : List.of("DFN_DFIN", "DFN_DSEUL")) {
+      assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"" + d + "\" IS NOT NULL")).as(d)
+          .isBetween(100L, 350L);
+      assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"" + d + "\" > current_date")).as(d).isZero();
+    }
+    // sans colonne de début : après le 1er janvier 1990
+    assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DSEUL\" <= DATE '1990-01-01'")).isZero();
+    // la colonne de début est déclarée après la colonne de fin : la fin reste postérieure
+    assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DFIN\" <= \"DFN_DNAI\"")).isZero();
   }
 }

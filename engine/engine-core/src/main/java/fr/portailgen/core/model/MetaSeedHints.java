@@ -9,7 +9,7 @@ public record MetaSeedHints(Map<String, TableSeed> tables) {
 
   /** Valeurs admises pour {@code fake}. */
   public static final List<String> FAKES = List.of("nom", "prenom", "ville", "codePostal", "adresse",
-      "telephone", "email", "iban", "montant", "dateNaissance", "datePassee", "dateDeces", "code");
+      "telephone", "email", "iban", "montant", "dateNaissance", "datePassee", "dateFin", "code");
 
   public MetaSeedHints {
     tables = tables == null ? Map.of() : tables;
@@ -23,7 +23,7 @@ public record MetaSeedHints(Map<String, TableSeed> tables) {
   public static Set<SqlType> compatibleTypes(String fake) {
     return switch (fake) {
       case "montant" -> Set.of(SqlType.DECIMAL, SqlType.INTEGER);
-      case "dateNaissance", "datePassee", "dateDeces" -> Set.of(SqlType.DATE, SqlType.TIMESTAMP);
+      case "dateNaissance", "datePassee", "dateFin" -> Set.of(SqlType.DATE, SqlType.TIMESTAMP);
       case "code" -> Set.of(SqlType.STRING, SqlType.INTEGER);
       default -> Set.of(SqlType.STRING, SqlType.TEXT);
     };
