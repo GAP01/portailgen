@@ -24,6 +24,7 @@
     },
     "BENEFICIAIRE": {
       "label": "Bénéficiaire",
+      "listColumns": ["NUM_ORDRE", "BENEF_R_PERSONNE", "QUOTE_PART", "NUM_CTR"],
       "columns": {
         "NUM_CTR": { "label": "N° de contrat" },
         "NUM_ORDRE": { "label": "Rang" },

@@ -48,6 +48,14 @@ test('SearchResults : groupe incomplet', async () => {
   expect(screen.queryByRole('button', { name: /Voir les/ })).toBeNull();
 });
 
+test('SearchResults : groupe incomplet sans élément → pas de tableau vide', async () => {
+  stubFetch({ '/recherche?q=ab': { q: 'ab', groups: [group({ incomplete: true, total: 0, items: [] })], direct: null } });
+  render(<SearchResults api={api} q="ab" onOpen={() => {}} />);
+  expect(await screen.findByRole('heading', { level: 2, name: 'Personnes' })).toBeTruthy();
+  expect(screen.getByText('Recherche incomplète pour ce type')).toBeTruthy();
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
 test('SearchResults : 400 → message du serveur', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'Saisissez au moins 2 caractères' }), { status: 400 })));
   render(<SearchResults api={api} q="a" onOpen={() => {}} />);

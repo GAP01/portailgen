@@ -33,8 +33,24 @@ public class PortailAutoConfiguration {
   }
 
   @Bean
-  SearchService portailSearchService(MetaModel model, RowRepository repo, TablePages pages) {
-    return new SearchService(model, repo, pages, SEARCH_TIMEOUT);
+  SearchService portailSearchService(MetaModel model, RowRepository repo, TablePages pages, JdbcTemplate jdbc) {
+    return new SearchService(model, repo, pages, SEARCH_TIMEOUT, searchThreads(jdbc.getDataSource()));
+  }
+
+  /**
+   * Fils de recherche : taille du pool Hikari moins 2 (connexions laissées aux fiches et listes), entre 1 et 16 ; pool
+   * inconnu : valeur par défaut.
+   */
+  static int searchThreads(javax.sql.DataSource ds) {
+    try {
+      if (ds != null && ds.isWrapperFor(com.zaxxer.hikari.HikariDataSource.class)) {
+        int max = ds.unwrap(com.zaxxer.hikari.HikariDataSource.class).getMaximumPoolSize();
+        return Math.max(1, Math.min(max - 2, SearchService.MAX_THREADS));
+      }
+    } catch (java.sql.SQLException e) {
+      // pool non identifiable : valeur par défaut
+    }
+    return SearchService.DEFAULT_THREADS;
   }
 
   @Bean

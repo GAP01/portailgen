@@ -12,6 +12,7 @@ import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
 import fr.portailgen.core.model.MetaTable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -104,7 +105,7 @@ public class ObjetsController {
         .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(central), !t.primaryKey().isEmpty(),
             count(t.name())))
         .sorted(Comparator.comparing(ObjectSummary::central).reversed()
-            .thenComparing(ObjectSummary::label, String.CASE_INSENSITIVE_ORDER))
+            .thenComparing(ObjectSummary::label, TablePages.LABEL_ORDER))
         .toList();
   }
 
@@ -116,7 +117,7 @@ public class ObjetsController {
     if (query.length() < 2) {
       return pages.page(t, repo.page(t.name(), clampPage(page), clampSize(size)));
     }
-    List<String> terms = List.of(query.split("\\s+"));
+    List<String> terms = Arrays.stream(query.split("\\s+")).limit(SearchService.MAX_TERMS).toList();
     return pages.page(t, repo.search(t.name(), terms, clampPage(page), clampSize(size)));
   }
 
@@ -124,7 +125,7 @@ public class ObjetsController {
   public RowDetail fiche(@PathVariable String table, @PathVariable String id) {
     MetaTable t = table(table);
     Map<String, Object> row = load(t, id);
-    Map<String, LinkRef> links = pages.outgoingLinks(t, row);
+    Map<String, LinkRef> links = withLabels(pages.outgoingLinks(t, row));
     List<FieldValue> fields = new ArrayList<>();
     for (MetaColumn c : t.columns()) {
       if (c.hidden()) {
@@ -140,6 +141,29 @@ public class ObjetsController {
       badge = new BadgeValue(t.badge().text(), TablePages.json(row.get(bc.name())), bc.type().name());
     }
     return new RowDetail(t.name(), t.label(), TablePages.idOf(t, row), TablePages.display(t, row), fields, badge);
+  }
+
+  /**
+   * Ajoute à chaque lien sortant le libellé d'affichage de la ligne cible (une lecture par clé primaire par lien).
+   * Ligne cible absente ou illisible : lien sans libellé, jamais une erreur.
+   */
+  private Map<String, LinkRef> withLabels(Map<String, LinkRef> links) {
+    Map<String, LinkRef> out = new HashMap<>();
+    for (Map.Entry<String, LinkRef> e : links.entrySet()) {
+      LinkRef ref = e.getValue();
+      String label = null;
+      try {
+        MetaTable target = model.table(ref.table()).orElse(null);
+        if (target != null) {
+          label = repo.findById(target.name(), RowId.decode(ref.id())).map(r -> TablePages.display(target, r))
+              .orElse(null);
+        }
+      } catch (DataAccessException | IllegalArgumentException ex) {
+        LOG.warn("Libellé du lien {} -> {} indisponible : {}", e.getKey(), ref.table(), ex.getMessage());
+      }
+      out.put(e.getKey(), new LinkRef(ref.table(), ref.id(), label));
+    }
+    return out;
   }
 
   @GetMapping("/{table}/{id}/relations")
@@ -179,7 +203,7 @@ public class ObjetsController {
     }
     parents = disambiguate(parents, parentLinks);
     children = disambiguate(children, childLinks);
-    Comparator<Relation> byLabel = Comparator.comparing(Relation::label, String.CASE_INSENSITIVE_ORDER);
+    Comparator<Relation> byLabel = Comparator.comparing(Relation::label, TablePages.LABEL_ORDER);
     parents.sort(byLabel);
     children.sort(byLabel);
     List<Relation> all = new ArrayList<>(parents);

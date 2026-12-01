@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import fr.portailgen.api.dto.SearchGroup;
 import fr.portailgen.api.dto.SearchResponse;
 import fr.portailgen.core.ddl.OracleDdlReader;
 import fr.portailgen.core.detect.Detector;
@@ -245,5 +246,65 @@ class RechercheControllerTest {
       assertThat(r.groups()).isNotEmpty().allMatch(g -> g.incomplete() && g.items().isEmpty());
       assertThat(r.direct()).isNull();
     }
+  }
+
+  @Test
+  void concurrentSearchesDoNotStarveEachOther() throws Exception {
+    long searchable = model.tables().stream().filter(t -> !t.searchColumns().isEmpty()).count();
+    assertThat(searchable).as("assez de tables pour saturer l'ancien pool de 4 fils").isGreaterThanOrEqualTo(4);
+    RowRepository steady = mock(RowRepository.class);
+    when(steady.search(anyString(), anyList(), anyInt(), anyInt())).thenAnswer(inv -> {
+      Thread.sleep(100); // chaque table répond bien avant son délai de 400 ms
+      return new Page<Map<String, Object>>(List.of(), 0, 5, 0);
+    });
+    try (SearchService svc = new SearchService(model, steady, pages, Duration.ofMillis(400))) {
+      var pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+      try {
+        List<java.util.concurrent.Future<SearchResponse>> calls = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+          calls.add(pool.submit(() -> svc.search("dupont", 5)));
+        }
+        for (var c : calls) {
+          SearchResponse r = c.get(10, java.util.concurrent.TimeUnit.SECONDS);
+          assertThat(r.groups()).as("aucun groupe incomplet").isEmpty();
+        }
+      } finally {
+        pool.shutdownNow();
+      }
+    }
+  }
+
+  @Test
+  void tableDeadlineCountsFromTaskStartWithinGlobalBound() throws Exception {
+    RowRepository slow = mock(RowRepository.class);
+    when(slow.search(anyString(), anyList(), anyInt(), anyInt())).thenAnswer(inv -> {
+      Thread.sleep(30_000);
+      return new Page<Map<String, Object>>(List.of(), 0, 5, 0);
+    });
+    // un seul fil : les tables attendent leur tour ; la réponse reste bornée au délai par table plus une marge
+    try (SearchService svc = new SearchService(model, slow, pages, Duration.ofMillis(300), 1)) {
+      long t0 = System.nanoTime();
+      SearchResponse r = svc.search("dupont", 5);
+      Duration took = Duration.ofNanos(System.nanoTime() - t0);
+      assertThat(r.groups()).isNotEmpty().allMatch(SearchGroup::incomplete);
+      assertThat(took).isGreaterThanOrEqualTo(Duration.ofMillis(300)).isLessThan(Duration.ofMillis(300 + 60 + 250));
+    }
+  }
+
+  @Test
+  void searchThreadsFollowJdbcPoolSize() {
+    var h = new com.zaxxer.hikari.HikariDataSource();
+    try {
+      h.setMaximumPoolSize(10);
+      assertThat(PortailAutoConfiguration.searchThreads(h)).isEqualTo(8);
+      h.setMaximumPoolSize(40);
+      assertThat(PortailAutoConfiguration.searchThreads(h)).isEqualTo(SearchService.MAX_THREADS);
+      h.setMaximumPoolSize(2);
+      assertThat(PortailAutoConfiguration.searchThreads(h)).isEqualTo(1);
+    } finally {
+      h.close();
+    }
+    assertThat(PortailAutoConfiguration.searchThreads(new PGSimpleDataSource()))
+        .isEqualTo(SearchService.DEFAULT_THREADS);
   }
 }

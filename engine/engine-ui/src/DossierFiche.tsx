@@ -88,7 +88,7 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
                 <dt>{f.label}</dt>
                 <dd>
                   {link && text !== EMPTY
-                    ? <button type="button" className="pg-link" onClick={() => onOpen(link.table, link.id)}>{text}</button>
+                    ? <button type="button" className="pg-link" onClick={() => onOpen(link.table, link.id)}>{link.label ?? text}</button>
                     : text}
                 </dd>
               </div>

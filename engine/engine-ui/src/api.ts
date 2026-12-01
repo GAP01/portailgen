@@ -18,7 +18,8 @@ export interface FieldData {
   label: string;
   type: FieldType;
   value: string | number | boolean | null;
-  link: { table: string; id: string } | null;
+  /** label : libellé d'affichage de la ligne cible, null si elle est absente. */
+  link: { table: string; id: string; label?: string | null } | null;
 }
 export interface FicheData {
   table: string;

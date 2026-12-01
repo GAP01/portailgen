@@ -362,4 +362,66 @@ class ObjetsControllerTest {
       jdbc.execute("DROP TABLE \"GHOST\"");
     }
   }
+
+  @Test
+  void parentLinkCarriesTargetDisplayLabel() throws Exception {
+    String ctr = jdbc.queryForObject("SELECT \"NUM_CTR\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" <> 'ORPH/~% é' LIMIT 1",
+        String.class);
+    Long pers = jdbc.queryForObject("SELECT \"ASSURE_R_PERSONNE\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" = ?",
+        Long.class, ctr);
+    String personDisplay = com.jayway.jsonpath.JsonPath.read(mvc.perform(get("/api/v1/objets/PERSONNE/{id}",
+        RowId.encode(List.of(pers)))).andReturn().getResponse().getContentAsString(), "$.display");
+    assertThat(personDisplay).isNotBlank().isNotEqualTo(String.valueOf(pers));
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}", RowId.encode(List.of(ctr))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fields[?(@.name=='ASSURE_R_PERSONNE')].link.label").value(personDisplay));
+  }
+
+  @Test
+  void parentLinkWithoutTargetRowHasNoLabel() throws Exception {
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}", RowId.encode(List.of("ORPH/~% é"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fields[?(@.name=='ASSURE_R_PERSONNE')].link.id")
+            .value(RowId.encode(List.of(987654321L))))
+        .andExpect(jsonPath("$.fields[?(@.name=='ASSURE_R_PERSONNE')].link.label")
+            .value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+  }
+
+  @Test
+  void listFilterCapsTermsLikeSearch() {
+    RowRepository mockRepo = org.mockito.Mockito.mock(RowRepository.class);
+    org.mockito.Mockito.when(mockRepo.search(org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyInt(),
+        org.mockito.ArgumentMatchers.anyInt())).thenReturn(new Page<>(List.of(), 0, 20, 0));
+    MetaModel m = MetaModelJson.read(modelFile);
+    var ctl = new ObjetsController(m, mockRepo, new TablePages(m));
+    String many = String.join(" ", java.util.stream.IntStream.range(0, 5000).mapToObj(i -> "t" + i).toList());
+    ctl.list("PERSONNE", 0, 20, many);
+    @SuppressWarnings("unchecked")
+    org.mockito.ArgumentCaptor<List<String>> terms = org.mockito.ArgumentCaptor.forClass(List.class);
+    org.mockito.Mockito.verify(mockRepo).search(org.mockito.ArgumentMatchers.eq("PERSONNE"), terms.capture(),
+        org.mockito.ArgumentMatchers.eq(0), org.mockito.ArgumentMatchers.eq(20));
+    assertThat(terms.getValue()).hasSize(SearchService.MAX_TERMS);
+  }
+
+  @Test
+  void listFilterWithHugeQueryIsNotAnError() throws Exception {
+    String many = String.join(" ", java.util.stream.IntStream.range(0, 20000).mapToObj(i -> "t" + i).toList());
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", many))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(0));
+  }
+
+  @Test
+  void objectsAreSortedWithFrenchCollation() {
+    MetaModel m = MetaModelJson.read(modelFile);
+    var tables = m.tables().stream().map(t -> !t.name().equals("CONTRAT") ? t
+        : new fr.portailgen.core.model.MetaTable(t.name(), "Échéance", t.columns(), t.primaryKey(),
+            t.displayColumns(), t.listColumns(), t.searchColumns(), t.badge())).toList();
+    MetaModel relabeled = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var ctl = new ObjetsController(relabeled, new RowRepository(jdbc, relabeled), new TablePages(relabeled));
+    List<String> labels = ctl.objects().stream().map(o -> o.label()).toList();
+    assertThat(labels.indexOf("Échéance")).isLessThan(labels.indexOf("Versement"));
+    assertThat(labels.get(0)).isEqualTo("Personne");
+  }
 }

@@ -44,6 +44,23 @@ test('bandeau : type, titre, badge formaté, champ-lien cliquable', async () => 
   expect(onLoaded).toHaveBeenCalledWith(fiche);
 });
 
+test('champ-lien : libellé de la cible à la place de la clé brute, clé brute sans libellé', async () => {
+  const withLabels: FicheData = {
+    ...fiche,
+    fields: [
+      { name: 'CONJOINT', label: 'Conjoint', type: 'INTEGER', value: 8003, link: { table: 'PERSONNE', id: 'P2', label: 'DUPONT Marie' } },
+      { name: 'ASSURE', label: 'Assuré', type: 'INTEGER', value: 42, link: { table: 'PERSONNE', id: 'P9', label: null } },
+    ],
+  };
+  stubFetch({ '/objets/PERSONNE/P1': withLabels, '/objets/PERSONNE/P1/relations': [] });
+  const onOpen = vi.fn();
+  render(<DossierFiche api={api} table="PERSONNE" id="P1" onOpen={onOpen} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'DUPONT Marie' }));
+  expect(onOpen).toHaveBeenCalledWith('PERSONNE', 'P2');
+  expect(screen.queryByText('8003')).toBeNull();
+  expect(screen.getByRole('button', { name: '42' })).toBeTruthy();
+});
+
 test('sans badge : aucun badge affiché', async () => {
   stubFetch({ '/objets/PERSONNE/P1': { ...fiche, badge: null }, '/objets/PERSONNE/P1/relations': [] });
   const { container } = render(<DossierFiche api={api} table="PERSONNE" id="P1" onOpen={vi.fn()} />);

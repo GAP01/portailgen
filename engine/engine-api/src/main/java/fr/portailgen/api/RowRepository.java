@@ -160,6 +160,10 @@ public final class RowRepository {
     }
     var clause = sql.searchClause(t, clean, String.join(" ", clean));
     Long total = searchJdbc.queryForObject(sql.countSearch(t, clause).sql(), Long.class, clause.params().toArray());
+    if (total == null || total == 0 || (long) page * size >= total) {
+      // rien à lire : la seconde lecture complète de la table (coûteuse sans index) est évitée
+      return new Page<>(List.of(), page, size, total == null ? 0 : total);
+    }
     List<Object> params = new ArrayList<>(clause.params());
     params.addAll(clause.rankParams());
     var items = searchJdbc.query(sql.selectSearchPage(t, clause).sql(), (rs, i) -> mapRow(t, rs),

@@ -48,7 +48,9 @@ export function SearchResults({ api, q, onOpen }: SearchResultsProps) {
         <section key={g.table} className="pg-group" aria-labelledby={`pg-grp-${g.table}`}>
           <h2 id={`pg-grp-${g.table}`}>{g.label}{!g.incomplete && ` (${formatCount(g.total)})`}</h2>
           {g.incomplete && <p className="pg-status">Recherche incomplète pour ce type</p>}
-          <DataTable columns={g.columns} rows={g.items} table={g.table} openable onOpen={onOpen} highlight={terms} />
+          {!(g.incomplete && g.items.length === 0) && (
+            <DataTable columns={g.columns} rows={g.items} table={g.table} openable onOpen={onOpen} highlight={terms} />
+          )}
           {!g.incomplete && g.total > g.items.length && (
             <button type="button" className="pg-more" onClick={() => navigate({ kind: 'table', table: g.table, q })}>
               Voir les {formatCount(g.total)} résultats

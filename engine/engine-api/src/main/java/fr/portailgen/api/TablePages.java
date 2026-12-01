@@ -10,7 +10,10 @@ import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
 import fr.portailgen.core.model.MetaTable;
 import java.math.BigDecimal;
+import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,15 @@ import java.util.Map;
  * relations et la recherche.
  */
 public final class TablePages {
+
+  /** Tri des libellés à la française : accents et casse ignorés au premier niveau (« Échéance » avant « Versement »). */
+  static final Comparator<String> LABEL_ORDER = frenchOrder();
+
+  private static Comparator<String> frenchOrder() {
+    Collator c = Collator.getInstance(Locale.FRENCH);
+    c.setStrength(Collator.TERTIARY);
+    return c::compare;
+  }
 
   private final MetaModel model;
 

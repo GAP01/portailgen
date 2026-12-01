@@ -155,6 +155,46 @@ class OverridesMergerTest {
     assertThat(t.listColumns()).containsExactly("NUM_CTR", "CD_PRODUIT", "DT_TERME");
   }
 
+  private static AnalysisReport contratWithDetectedLists() {
+    MetaTable contrat = new MetaTable("CONTRAT", "Contrat",
+        List.of(col("NUM_CTR"), col("CD_PRODUIT"), col("SECRET"), col("A"), col("B"), col("C"), col("D")),
+        List.of("NUM_CTR"), List.of("CD_PRODUIT"),
+        List.of("CD_PRODUIT", "NUM_CTR", "SECRET", "A", "B", "C", "D"), List.of("NUM_CTR", "SECRET"), null);
+    return new AnalysisReport(new MetaModel("src", List.of(contrat), List.of(), null), List.of());
+  }
+
+  private static Overrides contratOverride(List<String> display, List<String> list, List<String> search) {
+    return new Overrides(null, Map.of("CONTRAT", new Overrides.TableOverride(null, display,
+        Map.of("SECRET", new Overrides.ColumnOverride(null, true)), list, search, null)), null, null, null);
+  }
+
+  @Test
+  void columnsHiddenByOverrideLeaveDetectedListAndSearchColumns() {
+    AnalysisReport r = new OverridesMerger().merge(contratWithDetectedLists(), contratOverride(null, null, null));
+    MetaTable t = r.model().table("CONTRAT").orElseThrow();
+    assertThat(t.listColumns()).containsExactly("CD_PRODUIT", "NUM_CTR", "A", "B", "C", "D");
+    assertThat(t.searchColumns()).containsExactly("NUM_CTR");
+    assertThat(r.warnings()).isEmpty();
+  }
+
+  @Test
+  void hiddenColumnsAreDroppedBeforeDisplayFirstCapAtSix() {
+    AnalysisReport r = new OverridesMerger().merge(contratWithDetectedLists(),
+        contratOverride(List.of("NUM_CTR"), null, null));
+    MetaTable t = r.model().table("CONTRAT").orElseThrow();
+    assertThat(t.listColumns()).containsExactly("NUM_CTR", "CD_PRODUIT", "A", "B", "C", "D");
+  }
+
+  @Test
+  void explicitListAndSearchColumnsWinEvenWhenHiddenWithWarning() {
+    AnalysisReport r = new OverridesMerger().merge(contratWithDetectedLists(),
+        contratOverride(List.of("NUM_CTR"), List.of("SECRET", "NUM_CTR"), List.of("SECRET")));
+    MetaTable t = r.model().table("CONTRAT").orElseThrow();
+    assertThat(t.listColumns()).containsExactly("SECRET", "NUM_CTR");
+    assertThat(t.searchColumns()).containsExactly("SECRET");
+    assertThat(r.warnings()).hasSize(2).allMatch(w -> w.contains("SECRET") && w.contains("masquée"));
+  }
+
   @Test
   void unknownColumnsInListSearchOrBadgeAreIgnoredWithWarning() {
     var o = tableOverride(new Overrides.TableOverride(null, null, null, List.of("XX"), List.of("XX"),

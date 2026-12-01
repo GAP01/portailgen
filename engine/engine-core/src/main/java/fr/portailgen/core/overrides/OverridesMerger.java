@@ -83,10 +83,17 @@ public final class OverridesMerger {
         warnings.add("Correction ignorée : la colonne « " + t.name() + "." + cn + " » n'existe plus dans le modèle.");
       }
     }
+    java.util.Set<String> hidden = new java.util.HashSet<>();
+    cols.stream().filter(MetaColumn::hidden).forEach(c -> hidden.add(c.name()));
+    // Colonnes détectées : celles masquées par la correction en sortent ; une liste corrigée explicitement est gardée.
+    List<String> detectedList = visible(t.listColumns(), hidden);
+    List<String> detectedSearch = visible(t.searchColumns(), hidden);
     List<String> display = knownColumns(t, o.displayColumns(), "colonnes d'affichage", warnings, t.displayColumns());
     List<String> list = knownColumns(t, o.listColumns(), "colonnes de liste", warnings,
-        o.displayColumns() != null ? displayFirst(display, t.listColumns()) : t.listColumns());
-    List<String> search = knownColumns(t, o.searchColumns(), "colonnes de recherche", warnings, t.searchColumns());
+        o.displayColumns() != null ? displayFirst(display, detectedList) : detectedList);
+    List<String> search = knownColumns(t, o.searchColumns(), "colonnes de recherche", warnings, detectedSearch);
+    warnHidden(t, o.listColumns(), list, hidden, "colonnes de liste", warnings);
+    warnHidden(t, o.searchColumns(), search, hidden, "colonnes de recherche", warnings);
     MetaBadge badge = t.badge();
     if (o.badge() != null) {
       String col = o.badge().column();
@@ -99,6 +106,23 @@ public final class OverridesMerger {
     }
     return new MetaTable(t.name(), o.label() != null ? o.label() : t.label(), cols, t.primaryKey(), display,
         list, search, badge);
+  }
+
+  private static List<String> visible(List<String> columns, java.util.Set<String> hidden) {
+    return columns.stream().filter(c -> !hidden.contains(c)).toList();
+  }
+
+  /** Liste corrigée explicitement qui nomme une colonne masquée : gardée telle quelle, mais signalée. */
+  private static void warnHidden(MetaTable t, List<String> wanted, List<String> applied, java.util.Set<String> hidden,
+      String what, List<String> warnings) {
+    if (wanted == null || applied != wanted) {
+      return;
+    }
+    List<String> named = wanted.stream().filter(hidden::contains).toList();
+    if (!named.isEmpty()) {
+      warnings.add("Attention : " + what + " de « " + t.name() + " » : colonne(s) masquée(s) " + named
+          + " conservée(s) car demandée(s) explicitement.");
+    }
   }
 
   /** Colonnes de liste détectées, réordonnées pour commencer par les colonnes d'affichage corrigées (6 au plus). */
