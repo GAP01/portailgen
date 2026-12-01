@@ -12,7 +12,7 @@ public final class McdTypeRule {
    * s'applique pas. On retire le trigramme (3 caractères, plus un {@code _} éventuel), puis un
    * {@code R} ou {@code M} qui précède une lettre de type ; la première lettre donne le type.
    */
-  static String typeLetter(String column) {
+  public static String typeLetter(String column) {
     if (column == null || column.length() <= 3) {
       return null;
     }
