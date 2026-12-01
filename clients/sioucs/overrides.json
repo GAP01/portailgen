@@ -76,7 +76,7 @@
       "displayColumns": ["PER_IIDE"],
       "listColumns": ["PER_IIDE", "PHY_VLIEUNAI", "PHY_VLIBPROF", "PHY_ESITFAM", "PHY_VNOMJEUFLL"],
       "searchColumns": [],
-      "seed": { "mainParent": "PER_IIDE" },
+      "seed": { "mainParent": "PER_IIDE", "minPerParent": 1 },
       "columns": {
         "PHY_VLIEUNAI": { "fake": "ville" },
         "PHY_VLIEUDEC": { "fake": "ville" },
@@ -108,7 +108,7 @@
         "STI_IIDE": { "label": "N° de souscription" },
         "STIRCNUMSOC": { "label": "N° sociétaire", "fakeValues": ["6956527", "5113057", "7483916", "9560327", "1961206", "7147033", "3905804", "3964397", "1169803", "5381707", "9639996", "2347126", "8560678", "8059868", "4521820", "1345129", "9886073", "3142524", "8726425", "9053791", "4454975", "6677961", "5003627", "2123729", "9433628", "8553530", "1673774", "7945167", "5544179", "9005350"] },
         "STIRCCODPROCOM": { "fakeValues": ["EPV01", "RTR02", "CAP03", "PAT04", "TRA05"] },
-        "STIRCCODLGN": { "fakeValues": ["EPAR", "RETR", "PREV"] },
+        "STIRCCODLGN": { "fakeValues": ["EPG", "RETR", "PREV"] },
         "STIRCTYPFISC": { "fakeValues": ["AV", "PEP", "PERP", "CAPI"] },
         "STIRCTYPPROT": { "fakeValues": ["MONO", "MULTI"] },
         "STIRCTYPVERS": { "fakeValues": ["LIB", "PRG", "UNI"] },

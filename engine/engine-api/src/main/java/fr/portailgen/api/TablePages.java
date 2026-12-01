@@ -104,7 +104,7 @@ public final class TablePages {
       MetaColumn c = via.columns().stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
       String label = c == null ? name : c.label();
       if (targetLabels.contains(label)) {
-        label = label + " (" + via.label() + ")";
+        label = via.label() + " : " + label;
       }
       cols.add(new ColumnInfo("via:" + name, label, c == null ? "STRING" : c.type().name()));
     }

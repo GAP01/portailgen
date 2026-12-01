@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.TreeMap;
 
 /** Transforme un {@link RawSchema} en {@link MetaModel}. */
@@ -161,7 +162,7 @@ public final class Detector {
     if (display.isEmpty()) {
       display.addAll(t.primaryKey());
     }
-    MetaTable base = new MetaTable(t.name(), label(t.comment(), t.name()), cols, List.copyOf(t.primaryKey()),
+    MetaTable base = new MetaTable(t.name(), label(tableComment(t.comment()), t.name()), cols, List.copyOf(t.primaryKey()),
         List.copyOf(display));
     return new MetaTable(base.name(), base.label(), base.columns(), base.primaryKey(), base.displayColumns(),
         defaultListColumns(base, linkCols), defaultSearchColumns(base), null);
@@ -205,6 +206,18 @@ public final class Detector {
   private static boolean isText(MetaTable t, String column) {
     return t.columns().stream().anyMatch(c -> c.name().equals(column)
         && (c.type() == SqlType.STRING || c.type() == SqlType.TEXT));
+  }
+
+  private static final Pattern TABLE_MENTION =
+      Pattern.compile("\\s*\\((?:[^()]*historis[^()]*|Attention[^()]*)\\)\\s*$", Pattern.CASE_INSENSITIVE);
+
+  /** Commentaire de table sans mention finale « (Classe historisée) » / « (Attention …) » ; vide si rien ne reste. */
+  static String tableComment(String comment) {
+    if (comment == null) {
+      return null;
+    }
+    String cleaned = TABLE_MENTION.matcher(comment.trim()).replaceFirst("").trim();
+    return cleaned.isEmpty() ? comment : cleaned;
   }
 
   private static String label(String comment, String name) {

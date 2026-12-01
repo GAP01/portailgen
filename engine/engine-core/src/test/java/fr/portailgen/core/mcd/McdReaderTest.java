@@ -138,6 +138,7 @@ class McdReaderTest {
     MetaTable client = report.model().tables().stream().filter(t -> t.name().equals("ZZCLIENT")).findFirst().orElseThrow();
     MetaColumn nom = client.columns().stream().filter(c -> c.name().equals("CLI_VNOM")).findFirst().orElseThrow();
     assertThat(nom.label()).isEqualTo("Nom");
+    assertThat(client.label()).isEqualTo("Client");
   }
 
   @Test

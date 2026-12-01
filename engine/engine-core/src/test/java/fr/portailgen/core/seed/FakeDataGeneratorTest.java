@@ -121,6 +121,17 @@ class FakeDataGeneratorTest {
     }
   }
 
+  /** Comme {@link #count(String)}, avec « aujourd'hui » (paramètre ?) côté Java : le conteneur est en UTC. */
+  static long countToday(String sql) throws Exception {
+    try (Connection c = ds.getConnection(); java.sql.PreparedStatement s = c.prepareStatement(sql)) {
+      s.setDate(1, java.sql.Date.valueOf(LocalDate.now()));
+      try (ResultSet rs = s.executeQuery()) {
+        rs.next();
+        return rs.getLong(1);
+      }
+    }
+  }
+
   static List<String> strings(String sql) throws Exception {
     List<String> out = new ArrayList<>();
     try (Connection c = ds.getConnection(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
@@ -201,8 +212,8 @@ class FakeDataGeneratorTest {
         + " OR \"DIV_FMNT\" <> round(\"DIV_FMNT\", 2)")).isZero();
     assertThat(count("SELECT count(*) FROM \"DIV\" WHERE \"DIV_DNAI\" IS NULL"
         + " OR \"DIV_DNAI\" NOT BETWEEN DATE '1930-01-01' AND DATE '2000-12-31'")).isZero();
-    assertThat(count("SELECT count(*) FROM \"DIV\" WHERE \"DIV_DPAS\" IS NULL"
-        + " OR \"DIV_DPAS\" NOT BETWEEN DATE '1990-01-01' AND current_date")).isZero();
+    assertThat(countToday("SELECT count(*) FROM \"DIV\" WHERE \"DIV_DPAS\" IS NULL"
+        + " OR \"DIV_DPAS\" NOT BETWEEN DATE '1990-01-01' AND ?")).isZero();
   }
 
   /** Review Focus 4 : une indication incompatible (modèle construit à la main) est ignorée sans erreur. */
@@ -214,8 +225,8 @@ class FakeDataGeneratorTest {
         "INC_DDEB", new ColumnFake("nom", null), "ABSENTE", new ColumnFake("nom", null))))), 100);
     assertThat(count("SELECT count(*) FROM \"INCOMP\"")).isEqualTo(100);
     assertThat(count("SELECT count(*) FROM \"INCOMP\" WHERE \"INC_DDEB\" IS NOT NULL")).isPositive();
-    assertThat(count("SELECT count(*) FROM \"INCOMP\" WHERE \"INC_DDEB\" NOT BETWEEN DATE '1990-01-01'"
-        + " AND current_date")).isZero();
+    assertThat(countToday("SELECT count(*) FROM \"INCOMP\" WHERE \"INC_DDEB\" NOT BETWEEN DATE '1990-01-01'"
+        + " AND ?")).isZero();
   }
 
   // ---------------------------------------------------------------- parent principal, minimum, héritage
@@ -318,14 +329,14 @@ class FakeDataGeneratorTest {
     for (String d : List.of("DFN_DFIN", "DFN_DSEUL")) {
       assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"" + d + "\" IS NOT NULL")).as(d)
           .isBetween(100L, 350L);
-      assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"" + d + "\" > current_date")).as(d).isZero();
+      assertThat(countToday("SELECT count(*) FROM \"DFN\" WHERE \"" + d + "\" > ?")).as(d).isZero();
     }
     // sans colonne de début : après le 1er janvier 1990
     assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DSEUL\" <= DATE '1990-01-01'")).isZero();
     // la colonne de début est déclarée après la colonne de fin : la fin reste postérieure
     assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DFIN\" <= \"DFN_DNAI\"")).isZero();
     // dans la seconde moitié de l'intervalle début → aujourd'hui
-    assertThat(count("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DFIN\" - \"DFN_DNAI\" < (current_date - \"DFN_DNAI\") / 2"))
+    assertThat(countToday("SELECT count(*) FROM \"DFN\" WHERE \"DFN_DFIN\" - \"DFN_DNAI\" < (? - \"DFN_DNAI\") / 2"))
         .isZero();
   }
 }

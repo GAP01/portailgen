@@ -51,6 +51,21 @@ class TablePagesTest {
   }
 
   @Test
+  void shortcutPrefixesViaLabelOnLabelCollision() {
+    MetaColumn viaDate = new MetaColumn("V_DDEB", "Date", SqlType.DATE, "X", null, null, null, true, false);
+    MetaColumn targetDate = new MetaColumn("T_DATE", "Date", SqlType.DATE, "X", null, null, null, true, false);
+    MetaTable via = new MetaTable("VIA", "Rôle", List.of(col("V_ID", SqlType.INTEGER), viaDate),
+        List.of("V_ID"), List.of("V_ID"));
+    MetaTable target = new MetaTable("CIBLE", "Cible", List.of(col("T_ID", SqlType.INTEGER), targetDate),
+        List.of("T_ID"), List.of("T_ID"), List.of("T_ID", "T_DATE"), List.of("T_ID"), null);
+    TablePages tp = new TablePages(new MetaModel("x", List.of(via, target), List.of(), "CIBLE"));
+    var s = new fr.portailgen.core.model.MetaShortcut("id", "CIBLE", "VIA", "V_R", "V_C", "CIBLE", "Liste",
+        List.of("V_DDEB", "V_ID"));
+    var page = tp.shortcutPage(s, new Page<>(List.of(), 0, 20, 0));
+    assertThat(page.columns()).extracting("label").containsExactly("Rôle : Date", "L-V_ID", "L-T_ID", "Date");
+  }
+
+  @Test
   void nullLinkValueGivesNoLink() {
     Map<String, Object> row = new LinkedHashMap<>();
     row.put("NUM", "C1");
