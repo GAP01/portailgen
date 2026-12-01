@@ -215,4 +215,164 @@ class OverridesMergerTest {
         .isInstanceOf(tools.jackson.databind.exc.UnrecognizedPropertyException.class)
         .hasMessageContaining("listColums");
   }
+
+  // ---- raccourcis et indications de génération ----
+
+  private static MetaColumn typed(String n, SqlType type) {
+    return new MetaColumn(n, n, type, "X", null, null, null, true, false);
+  }
+
+  private static MetaLink link(String from, String col, String to) {
+    return new MetaLink(MetaLink.idOf(from, List.of(col), to), from, List.of(col), to, List.of("ID"),
+        LinkKind.REFERENCE, LinkSource.NAMING_CONVENTION, 0.8);
+  }
+
+  private static AnalysisReport shortcutModel(boolean targetHasPk) {
+    MetaTable p = new MetaTable("P", "Personne", List.of(typed("ID", SqlType.STRING), typed("NOM", SqlType.STRING),
+        typed("NAISS", SqlType.DATE)), List.of("ID"), List.of("NOM"));
+    MetaTable v = new MetaTable("V", "Rôle", List.of(typed("V_R_P", SqlType.STRING), typed("V_R_C", SqlType.STRING),
+        typed("V_DDEB", SqlType.DATE), typed("V_AUTRE", SqlType.STRING)), List.of(), List.of());
+    MetaTable c = new MetaTable("C", "Souscription", List.of(typed("ID", SqlType.STRING)),
+        targetHasPk ? List.of("ID") : List.of(), List.of());
+    return new AnalysisReport(new MetaModel("src", List.of(p, v, c),
+        List.of(link("V", "V_R_P", "P"), link("V", "V_R_C", "C")), null), List.of());
+  }
+
+  private static Overrides withShortcut(Overrides.ShortcutOverride s) {
+    return new Overrides(null, null, null, null, null, List.of(s));
+  }
+
+  private static Overrides.ShortcutOverride sc(String table, String via, String from, String to, String label,
+      List<String> viaColumns) {
+    return new Overrides.ShortcutOverride(table, via, from, to, label, viaColumns);
+  }
+
+  @Test
+  void raccourciValide() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        withShortcut(sc("P", "V", "V_R_P", "V_R_C", "Contrats", List.of("V_DDEB"))));
+    assertThat(r.model().shortcuts()).containsExactly(new MetaShortcut(
+        MetaShortcut.idOf("P", "V", "V_R_P", "V_R_C"), "P", "V", "V_R_P", "V_R_C", "C", "Contrats",
+        List.of("V_DDEB")));
+    assertThat(r.model().shortcutsFrom("P")).hasSize(1);
+    assertThat(r.model().shortcutsFrom("C")).isEmpty();
+    assertThat(MetaShortcut.idOf("P", "V", "V_R_P", "V_R_C")).isEqualTo("P>V(V_R_P,V_R_C)");
+    assertThat(r.warnings()).isEmpty();
+  }
+
+  private void assertOrphan(Overrides.ShortcutOverride s, boolean targetHasPk) {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(targetHasPk), withShortcut(s));
+    assertThat(r.model().shortcuts()).isEmpty();
+    assertThat(r.warnings()).hasSize(1);
+    assertThat(r.warnings().get(0)).contains(MetaShortcut.idOf(s.table(), s.via(), s.fromColumn(), s.toColumn()));
+  }
+
+  @Test
+  void raccourciOrphelin() {
+    assertOrphan(sc("X", "V", "V_R_P", "V_R_C", null, null), true);
+    assertOrphan(sc("P", "X", "V_R_P", "V_R_C", null, null), true);
+    assertOrphan(sc("P", "V", "V_DDEB", "V_R_C", null, null), true);
+    assertOrphan(sc("P", "V", "V_R_P", "V_DDEB", null, null), true);
+    assertOrphan(sc("P", "V", "V_R_P", "V_R_C", null, null), false);
+  }
+
+  @Test
+  void raccourciColonneViaInconnueRetiree() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        withShortcut(sc("P", "V", "V_R_P", "V_R_C", "L", List.of("V_DDEB", "NOPE"))));
+    assertThat(r.model().shortcuts()).hasSize(1);
+    assertThat(r.model().shortcuts().get(0).viaColumns()).containsExactly("V_DDEB");
+    assertThat(r.warnings()).hasSize(1);
+    assertThat(r.warnings().get(0)).contains("NOPE").contains(MetaShortcut.idOf("P", "V", "V_R_P", "V_R_C"));
+  }
+
+  @Test
+  void labelParDefaut() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        withShortcut(sc("P", "V", "V_R_P", "V_R_C", null, null)));
+    assertThat(r.model().shortcuts().get(0).label()).isEqualTo("Souscription");
+    assertThat(r.model().shortcuts().get(0).viaColumns()).isEmpty();
+  }
+
+  private static Overrides fakeOn(String table, String col, Overrides.ColumnOverride co) {
+    return new Overrides(null, Map.of(table, new Overrides.TableOverride(null, null, Map.of(col, co), null, null,
+        null)), null, null, null);
+  }
+
+  @Test
+  void fakeCompatible() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        fakeOn("P", "NOM", new Overrides.ColumnOverride(null, null, "nom", null)));
+    assertThat(r.warnings()).isEmpty();
+    assertThat(r.model().seedHints().tables().get("P").columns().get("NOM"))
+        .isEqualTo(new MetaSeedHints.ColumnFake("nom", List.of()));
+  }
+
+  @Test
+  void fakeValuesSansFakeVautCode() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        fakeOn("P", "NOM", new Overrides.ColumnOverride(null, null, null, List.of("A", "B"))));
+    assertThat(r.model().seedHints().tables().get("P").columns().get("NOM"))
+        .isEqualTo(new MetaSeedHints.ColumnFake("code", List.of("A", "B")));
+  }
+
+  @Test
+  void fakeIncompatible() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        fakeOn("P", "NAISS", new Overrides.ColumnOverride(null, null, "nom", null)));
+    assertThat(r.model().seedHints().tables()).doesNotContainKey("P");
+    assertThat(r.warnings()).hasSize(1);
+    assertThat(r.warnings().get(0)).contains("P.NAISS").contains("nom");
+    AnalysisReport ok = new OverridesMerger().merge(shortcutModel(true),
+        fakeOn("P", "NAISS", new Overrides.ColumnOverride(null, null, "dateNaissance", null)));
+    assertThat(ok.model().seedHints().tables().get("P").columns()).containsKey("NAISS");
+  }
+
+  @Test
+  void fakeInconnu() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        fakeOn("P", "NOM", new Overrides.ColumnOverride(null, null, "licorne", null)));
+    assertThat(r.model().seedHints().tables()).isEmpty();
+    assertThat(r.warnings()).hasSize(1);
+    assertThat(r.warnings().get(0)).contains("licorne").contains("codePostal").contains("datePassee");
+  }
+
+  private static Overrides seedOn(String table, Overrides.SeedOverride so) {
+    return new Overrides(null, Map.of(table, new Overrides.TableOverride(null, null, null, null, null, null, so)),
+        null, null, null);
+  }
+
+  @Test
+  void seedMainParent() {
+    AnalysisReport r = new OverridesMerger().merge(shortcutModel(true),
+        seedOn("V", new Overrides.SeedOverride("V_R_P", 1)));
+    assertThat(r.warnings()).isEmpty();
+    assertThat(r.model().seedHints().tables().get("V"))
+        .isEqualTo(new MetaSeedHints.TableSeed("V_R_P", 1, Map.of()));
+
+    AnalysisReport bad = new OverridesMerger().merge(shortcutModel(true),
+        seedOn("V", new Overrides.SeedOverride("V_DDEB", null)));
+    assertThat(bad.model().seedHints().tables()).isEmpty();
+    assertThat(bad.warnings()).hasSize(1);
+    assertThat(bad.warnings().get(0)).contains("V_DDEB");
+
+    AnalysisReport neg = new OverridesMerger().merge(shortcutModel(true),
+        seedOn("V", new Overrides.SeedOverride("V_R_P", -1)));
+    assertThat(neg.model().seedHints().tables().get("V"))
+        .isEqualTo(new MetaSeedHints.TableSeed("V_R_P", null, Map.of()));
+    assertThat(neg.warnings()).hasSize(1);
+    assertThat(neg.warnings().get(0)).contains("minPerParent");
+  }
+
+  @Test
+  void nouvellesClesLuesDepuisJson(@TempDir Path dir) throws Exception {
+    Path f = dir.resolve("o.json");
+    Files.writeString(f, "{\"shortcuts\":[{\"table\":\"P\",\"via\":\"V\",\"fromColumn\":\"a\",\"toColumn\":\"b\","
+        + "\"label\":\"L\",\"viaColumns\":[\"c\"]}],\"tables\":{\"V\":{\"seed\":{\"mainParent\":\"a\","
+        + "\"minPerParent\":1},\"columns\":{\"c\":{\"fake\":\"code\",\"fakeValues\":[\"X\"]}}}}}");
+    Overrides o = Overrides.read(f);
+    assertThat(o.shortcuts()).hasSize(1);
+    assertThat(o.tables().get("V").seed()).isEqualTo(new Overrides.SeedOverride("a", 1));
+    assertThat(o.tables().get("V").columns().get("c").fakeValues()).containsExactly("X");
+  }
 }

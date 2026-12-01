@@ -6,6 +6,8 @@ import fr.portailgen.core.model.MetaBadge;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaSeedHints;
+import fr.portailgen.core.model.MetaShortcut;
 import fr.portailgen.core.model.MetaTable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -63,8 +65,123 @@ public final class OverridesMerger {
       }
     }
 
-    return new AnalysisReport(new MetaModel(in.source(), tables, List.copyOf(links.values()), central),
+    List<MetaLink> finalLinks = List.copyOf(links.values());
+    MetaModel withLinks = new MetaModel(in.source(), tables, finalLinks, central);
+    List<MetaShortcut> shortcuts = new ArrayList<>(in.shortcuts());
+    for (Overrides.ShortcutOverride s : overrides.shortcuts()) {
+      buildShortcut(withLinks, s, warnings).ifPresent(shortcuts::add);
+    }
+    MetaSeedHints hints = buildSeedHints(withLinks, in.seedHints(), overrides, warnings);
+
+    return new AnalysisReport(new MetaModel(in.source(), tables, finalLinks, central, List.copyOf(shortcuts), hints),
         List.copyOf(warnings));
+  }
+
+  private static Optional<MetaShortcut> buildShortcut(MetaModel m, Overrides.ShortcutOverride s,
+      List<String> warnings) {
+    String desc = MetaShortcut.idOf(s.table(), s.via(), s.fromColumn(), s.toColumn());
+    String prefix = "Raccourci ignoré : « " + desc + " » ";
+    if (s.table() == null || m.table(s.table()).isEmpty()) {
+      warnings.add(prefix + "référence une table inconnue.");
+      return Optional.empty();
+    }
+    if (s.via() == null || m.table(s.via()).isEmpty()) {
+      warnings.add(prefix + "référence une table intermédiaire (via) inconnue.");
+      return Optional.empty();
+    }
+    Optional<MetaLink> from = singleColumnLink(m, s.via(), s.fromColumn())
+        .filter(l -> l.toTable().equals(s.table()));
+    if (from.isEmpty()) {
+      warnings.add(prefix + "dont « " + s.fromColumn() + " » n'est pas un lien de « " + s.via()
+          + " » vers « " + s.table() + " ».");
+      return Optional.empty();
+    }
+    Optional<MetaLink> to = singleColumnLink(m, s.via(), s.toColumn());
+    if (to.isEmpty()) {
+      warnings.add(prefix + "dont « " + s.toColumn() + " » n'est pas un lien de « " + s.via() + " ».");
+      return Optional.empty();
+    }
+    MetaTable target = m.table(to.get().toTable()).orElseThrow();
+    if (target.primaryKey().isEmpty()) {
+      warnings.add(prefix + "cible une table sans clé primaire (« " + target.name() + " »).");
+      return Optional.empty();
+    }
+    MetaTable via = m.table(s.via()).orElseThrow();
+    List<String> viaColumns = new ArrayList<>();
+    for (String c : s.viaColumns()) {
+      if (hasColumn(via, c)) {
+        viaColumns.add(c);
+      } else {
+        warnings.add("Raccourci « " + desc + " » : colonne « " + c + " » inconnue dans « " + s.via()
+            + " », retirée.");
+      }
+    }
+    return Optional.of(new MetaShortcut(desc, s.table(), s.via(), s.fromColumn(), s.toColumn(), target.name(),
+        s.label() != null ? s.label() : target.label(), List.copyOf(viaColumns)));
+  }
+
+  private static Optional<MetaLink> singleColumnLink(MetaModel m, String table, String column) {
+    if (column == null) {
+      return Optional.empty();
+    }
+    return m.linksFrom(table).stream().filter(l -> l.fromColumns().equals(List.of(column))).findFirst();
+  }
+
+  private static MetaSeedHints buildSeedHints(MetaModel m, MetaSeedHints existing, Overrides overrides,
+      List<String> warnings) {
+    Map<String, MetaSeedHints.TableSeed> out = new LinkedHashMap<>(existing.tables());
+    for (Map.Entry<String, Overrides.TableOverride> e : overrides.tables().entrySet()) {
+      Optional<MetaTable> t = m.table(e.getKey());
+      if (t.isEmpty()) {
+        continue; // déjà signalée
+      }
+      Overrides.TableOverride to = e.getValue();
+      Map<String, MetaSeedHints.ColumnFake> fakes = new LinkedHashMap<>();
+      for (Map.Entry<String, Overrides.ColumnOverride> ce : to.columns().entrySet()) {
+        Overrides.ColumnOverride co = ce.getValue();
+        Optional<MetaColumn> col = t.get().columns().stream().filter(c -> c.name().equals(ce.getKey())).findFirst();
+        if (col.isEmpty() || (co.fake() == null && (co.fakeValues() == null || co.fakeValues().isEmpty()))) {
+          continue;
+        }
+        String where = t.get().name() + "." + ce.getKey();
+        String fake = co.fake() != null ? co.fake() : "code";
+        if (!MetaSeedHints.FAKES.contains(fake)) {
+          warnings.add("Indication ignorée : fake « " + fake + " » inconnu pour « " + where
+              + " » ; valeurs admises : " + MetaSeedHints.FAKES + ".");
+        } else if (!MetaSeedHints.compatibleTypes(fake).contains(col.get().type())) {
+          warnings.add("Indication ignorée : fake « " + fake + " » incompatible avec le type "
+              + col.get().type() + " de « " + where + " » (types admis : "
+              + MetaSeedHints.compatibleTypes(fake) + ").");
+        } else {
+          fakes.put(ce.getKey(), new MetaSeedHints.ColumnFake(fake, co.fakeValues()));
+        }
+      }
+      String mainParent = null;
+      Integer min = null;
+      Overrides.SeedOverride so = to.seed();
+      if (so != null) {
+        if (so.mainParent() != null) {
+          if (singleColumnLink(m, t.get().name(), so.mainParent()).isPresent()) {
+            mainParent = so.mainParent();
+          } else {
+            warnings.add("Indication ignorée : seed.mainParent « " + so.mainParent() + " » de « "
+                + t.get().name() + " » n'est pas la colonne de départ d'un lien.");
+          }
+        }
+        if (so.minPerParent() != null) {
+          if (so.minPerParent() < 0) {
+            warnings.add("Indication ignorée : seed.minPerParent de « " + t.get().name()
+                + " » doit être positif ou nul.");
+          } else {
+            min = so.minPerParent();
+          }
+        }
+      }
+      if (mainParent != null || min != null || !fakes.isEmpty()) {
+        out.put(t.get().name(), new MetaSeedHints.TableSeed(mainParent, min, fakes));
+      }
+    }
+    return new MetaSeedHints(out);
   }
 
   private static MetaTable applyTable(MetaTable t, Overrides.TableOverride o, List<String> warnings) {

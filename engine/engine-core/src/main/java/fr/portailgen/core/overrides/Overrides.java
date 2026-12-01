@@ -10,7 +10,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Corrections manuelles d'un administrateur (fichier {@code overrides.json}), réappliquées à chaque analyse. */
 public record Overrides(String centralTable, Map<String, TableOverride> tables,
-    Map<String, LinkOverride> links, List<ExtraLink> extraLinks, List<String> removedLinks) {
+    Map<String, LinkOverride> links, List<ExtraLink> extraLinks, List<String> removedLinks,
+    List<ShortcutOverride> shortcuts) {
 
   private static final JsonMapper MAPPER = JsonMapper.builder()
       .enable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
@@ -20,17 +21,43 @@ public record Overrides(String centralTable, Map<String, TableOverride> tables,
     links = links == null ? Map.of() : links;
     extraLinks = extraLinks == null ? List.of() : extraLinks;
     removedLinks = removedLinks == null ? List.of() : removedLinks;
+    shortcuts = shortcuts == null ? List.of() : shortcuts;
+  }
+
+  public Overrides(String centralTable, Map<String, TableOverride> tables, Map<String, LinkOverride> links,
+      List<ExtraLink> extraLinks, List<String> removedLinks) {
+    this(centralTable, tables, links, extraLinks, removedLinks, null);
   }
 
   /** Valeur null = non corrigé ; {@code searchColumns: []} exclut la table de la recherche. */
   public record TableOverride(String label, List<String> displayColumns, Map<String, ColumnOverride> columns,
-      List<String> listColumns, List<String> searchColumns, MetaBadge badge) {
+      List<String> listColumns, List<String> searchColumns, MetaBadge badge, SeedOverride seed) {
     public TableOverride {
       columns = columns == null ? Map.of() : columns;
     }
+
+    public TableOverride(String label, List<String> displayColumns, Map<String, ColumnOverride> columns,
+        List<String> listColumns, List<String> searchColumns, MetaBadge badge) {
+      this(label, displayColumns, columns, listColumns, searchColumns, badge, null);
+    }
   }
 
-  public record ColumnOverride(String label, Boolean hidden) {
+  /** {@code fake} : valeur de {@code MetaSeedHints.FAKES} ; {@code fakeValues} seul vaut {@code fake: "code"}. */
+  public record ColumnOverride(String label, Boolean hidden, String fake, List<String> fakeValues) {
+    public ColumnOverride(String label, Boolean hidden) {
+      this(label, hidden, null, null);
+    }
+  }
+
+  /** Réglage du générateur : colonne du lien principal et nombre minimal de lignes par parent. */
+  public record SeedOverride(String mainParent, Integer minPerParent) {
+  }
+
+  public record ShortcutOverride(String table, String via, String fromColumn, String toColumn, String label,
+      List<String> viaColumns) {
+    public ShortcutOverride {
+      viaColumns = viaColumns == null ? List.of() : viaColumns;
+    }
   }
 
   public record LinkOverride(LinkKind kind) {
