@@ -292,4 +292,30 @@ class FakeDataGeneratorTest {
     }
     assertThat(count("SELECT count(*) FROM \"PLAU\" WHERE \"PLA_NQTE\" > 1")).isPositive();
   }
+
+  /** Lettre C (code) sans indication, modèle MCD : code court lisible plutôt qu'une phrase. */
+  @Test
+  void codesParDefautMcd() throws Exception {
+    MetaTable t = table("CPD", List.of(col("CPD_NID", SqlType.INTEGER, false),
+        col("CPD_CTYP", SqlType.STRING, false), col("CPDRCCOD", SqlType.STRING, true)),
+        List.of("CPD_NID"), List.of(), List.of());
+    seed(mcd(List.of(t), List.of(), "CPD", Map.of()), 300);
+    assertThat(strings("SELECT \"CPD_CTYP\" FROM \"CPD\" UNION ALL SELECT \"CPDRCCOD\" FROM \"CPD\""
+        + " WHERE \"CPDRCCOD\" IS NOT NULL")).hasSizeGreaterThan(500)
+        .allMatch(v -> v.matches("[A-Z0-9]{3,4}"));
+  }
+
+  @Test
+  void fakeDateDecesMinoritaireApresNaissance() throws Exception {
+    MetaTable t = table("DCD", List.of(col("DCD_NID", SqlType.INTEGER, false),
+        col("DCD_DNAI", SqlType.DATE, true), col("DCD_DDEC", SqlType.DATE, true)),
+        List.of("DCD_NID"), List.of(), List.of());
+    seed(mcd(List.of(t), List.of(), "DCD", Map.of("DCD", new TableSeed(null, null, Map.of(
+        "DCD_DNAI", new ColumnFake("dateNaissance", null), "DCD_DDEC", new ColumnFake("dateDeces", null))))),
+        2000);
+    long deces = count("SELECT count(*) FROM \"DCD\" WHERE \"DCD_DDEC\" IS NOT NULL");
+    assertThat(deces).isBetween(60L, 400L);
+    assertThat(count("SELECT count(*) FROM \"DCD\" WHERE \"DCD_DDEC\" <= \"DCD_DNAI\""
+        + " OR \"DCD_DDEC\" > current_date")).isZero();
+  }
 }

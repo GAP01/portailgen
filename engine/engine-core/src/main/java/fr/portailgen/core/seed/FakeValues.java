@@ -90,7 +90,7 @@ final class FakeValues {
       case "iban" -> "FR76" + digits(23);
       case "montant" -> c.type() == SqlType.INTEGER ? (Object) (1L + rnd.nextInt(100_000)) : montant();
       case "dateNaissance" -> at(c, between(BIRTH_MIN, BIRTH_MAX));
-      case "datePassee" -> at(c, between(PLAUSIBLE_MIN, today));
+      case "datePassee", "dateDeces" -> at(c, between(PLAUSIBLE_MIN, today));
       default -> code(c, f.values());
     };
     return v instanceof String s ? truncate(c, s) : v;
@@ -98,7 +98,8 @@ final class FakeValues {
 
   /**
    * Valeur plausible sans indication (modèles issus d'un MCD) : date 1990–aujourd'hui, décimal positif à
-   * 2 décimales, indicateur 0/1 pour un entier de lettre {@code E} ; {@code null} si aucune règle.
+   * 2 décimales, indicateur 0/1 pour un entier de lettre {@code E}, code court pour un texte de lettre
+   * {@code C} ; {@code null} si aucune règle.
    */
   Object plausible(MetaColumn c) {
     return switch (c.type()) {
@@ -110,6 +111,7 @@ final class FakeValues {
         yield BigDecimal.valueOf(rnd.nextDouble() * bound).setScale(scale, RoundingMode.DOWN);
       }
       case INTEGER -> "E".equals(McdTypeRule.typeLetter(c.name())) ? (Object) (long) rnd.nextInt(2) : null;
+      case STRING -> "C".equals(McdTypeRule.typeLetter(c.name())) ? truncate(c, (String) code(c, List.of())) : null;
       default -> null;
     };
   }
