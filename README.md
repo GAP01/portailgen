@@ -134,7 +134,7 @@ Les libellés, colonnes des tableaux, colonnes de recherche et pastille d'état 
 ## Tests
 
 ```bash
-./mvnw verify                  # 149 tests Java (Testcontainers : Docker requis)
+./mvnw verify                  # 160 tests Java (Testcontainers : Docker requis)
 npm test -w engine/engine-ui   # tests des composants React (Vitest)
 ```
 
