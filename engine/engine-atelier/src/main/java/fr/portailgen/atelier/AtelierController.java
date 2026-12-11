@@ -1,0 +1,77 @@
+package fr.portailgen.atelier;
+
+import fr.portailgen.atelier.AtelierService.AnalysisSummary;
+import fr.portailgen.atelier.AtelierService.ColumnView;
+import fr.portailgen.atelier.AtelierService.ImportPreview;
+import fr.portailgen.atelier.AtelierService.ProjectInfo;
+import fr.portailgen.atelier.AtelierService.ValueCount;
+import fr.portailgen.core.overrides.Correction;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** API de l'atelier : projet, analyse, corrections unitaires, import CSV de libellés, colonnes et valeurs. */
+@RestController
+@RequestMapping("/atelier/api")
+public class AtelierController {
+
+  public record AnalyseRequest(AtelierSource source, String password) {
+  }
+
+  public record Warnings(List<String> warnings) {
+  }
+
+  private final AtelierService service;
+
+  public AtelierController(AtelierService service) {
+    this.service = service;
+  }
+
+  @GetMapping("/projet")
+  public ProjectInfo projet() {
+    return service.project();
+  }
+
+  @PostMapping("/analyse")
+  public AnalysisSummary analyse(@RequestBody AnalyseRequest req) {
+    return service.analyse(req.source(), req.password());
+  }
+
+  @PutMapping("/corrections")
+  public Warnings correction(@RequestBody Correction c) {
+    return new Warnings(service.apply(c));
+  }
+
+  @PostMapping("/import/apercu")
+  public ImportPreview apercu(@RequestBody String csv) {
+    return service.previewCsv(csv);
+  }
+
+  @PostMapping("/import")
+  public Warnings importer(@RequestBody String csv) {
+    return new Warnings(service.applyCsv(csv));
+  }
+
+  @GetMapping("/tables/{table}")
+  public List<ColumnView> table(@PathVariable String table) {
+    return service.columns(table).columns();
+  }
+
+  @GetMapping("/tables/{table}/colonnes/{column}/valeurs")
+  public List<ValueCount> valeurs(@PathVariable String table, @PathVariable String column) {
+    return service.distinctValues(table, column);
+  }
+
+  @ExceptionHandler(AtelierService.Refus.class)
+  ResponseEntity<Map<String, String>> refus(AtelierService.Refus e) {
+    return ResponseEntity.status(e.status()).body(Map.of("message", e.getMessage()));
+  }
+}

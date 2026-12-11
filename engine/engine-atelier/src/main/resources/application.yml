@@ -1,0 +1,5 @@
+server:
+  port: 8090
+# Projet ouvert (dossier clients/<nom>), relatif au répertoire de lancement ; surchargeable : --atelier.projet=...
+atelier:
+  projet: ../../clients/sioucs
