@@ -71,7 +71,16 @@ public final class TablePages {
   }
 
   public List<ColumnInfo> columns(MetaTable t) {
-    return listColumns(t).stream().map(c -> new ColumnInfo(c.name(), c.label(), c.type().name())).toList();
+    List<MetaColumn> cols = listColumns(t);
+    boolean openable = !t.primaryKey().isEmpty();
+    boolean anyDisplay = cols.stream().anyMatch(c -> t.displayColumns().contains(c.name()));
+    List<ColumnInfo> out = new ArrayList<>();
+    for (int i = 0; i < cols.size(); i++) {
+      MetaColumn c = cols.get(i);
+      boolean opens = openable && (anyDisplay ? t.displayColumns().contains(c.name()) : i == 0);
+      out.add(new ColumnInfo(c.name(), c.label(), c.type().name(), opens));
+    }
+    return out;
   }
 
   /** Une ligne de liste : identifiant, libellé, et une cellule par colonne de {@link #columns}. */
@@ -79,7 +88,7 @@ public final class TablePages {
     Map<String, LinkRef> links = outgoingLinks(t, row);
     List<Cell> cells = new ArrayList<>();
     for (MetaColumn c : listColumns(t)) {
-      cells.add(new Cell(json(row.get(c.name())), links.get(c.name())));
+      cells.add(new Cell(json(row.get(c.name())), c.codeLabel(row.get(c.name())), links.get(c.name())));
     }
     return new RowSummary(idOf(t, row), display(t, row), cells);
   }
@@ -106,7 +115,7 @@ public final class TablePages {
       if (targetLabels.contains(label)) {
         label = via.label() + " : " + label;
       }
-      cols.add(new ColumnInfo("via:" + name, label, c == null ? "STRING" : c.type().name()));
+      cols.add(new ColumnInfo("via:" + name, label, c == null ? "STRING" : c.type().name(), false));
     }
     cols.addAll(targetCols);
     List<RowSummary> items = new ArrayList<>();
@@ -114,7 +123,7 @@ public final class TablePages {
       RowSummary base = summary(target, row);
       List<Cell> cells = new ArrayList<>();
       for (String name : s.viaColumns()) {
-        cells.add(new Cell(json(row.get("via:" + name)), null));
+        cells.add(new Cell(json(row.get("via:" + name)), null, null));
       }
       cells.addAll(base.values());
       items.add(new RowSummary(base.id(), base.display(), cells));

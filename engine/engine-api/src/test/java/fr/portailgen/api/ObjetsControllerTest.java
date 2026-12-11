@@ -418,6 +418,39 @@ class ObjetsControllerTest {
   }
 
   @Test
+  void pointsEntreeEnTete() {
+    MetaModel m = MetaModelJson.read(modelFile);
+    MetaModel withEntries = new MetaModel(m.source(), m.tables(), m.links(), m.centralTable(), m.shortcuts(),
+        m.seedHints(), List.of("CONTRAT", "PERSONNE"));
+    var objs = controller(withEntries, new RowRepository(jdbc, withEntries)).objects();
+    assertThat(objs).extracting(o -> o.name()).startsWith("CONTRAT", "PERSONNE");
+    assertThat(objs).filteredOn(o -> o.entryPoint()).extracting(o -> o.name())
+        .containsExactly("CONTRAT", "PERSONNE");
+  }
+
+  @Test
+  void ficheTranscodee() {
+    Map<String, Object> first = jdbc.queryForMap(
+        "SELECT \"ID_PERSONNE\", \"NOM\" FROM \"PERSONNE\" ORDER BY \"ID_PERSONNE\" LIMIT 1");
+    Long id = ((Number) first.get("ID_PERSONNE")).longValue();
+    String nom = (String) first.get("NOM");
+    MetaModel m = MetaModelJson.read(modelFile);
+    var tables = m.tables().stream().map(t -> !t.name().equals("PERSONNE") ? t
+        : new fr.portailgen.core.model.MetaTable(t.name(), t.label(), t.columns().stream()
+            .map(c -> !c.name().equals("NOM") ? c : new fr.portailgen.core.model.MetaColumn(
+                c.name(), c.label(), c.type(), c.nativeType(), c.length(), c.precision(), c.scale(),
+                c.nullable(), c.hidden(), Map.of(nom, "Libellé nom"))).toList(), t.primaryKey(),
+            t.displayColumns())).toList();
+    MetaModel coded = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var fiche = controller(coded, new RowRepository(jdbc, coded)).fiche("PERSONNE", RowId.encode(List.of(id)));
+    var f = fiche.fields().stream().filter(x -> x.name().equals("NOM")).findFirst().orElseThrow();
+    assertThat(f.value()).isEqualTo(nom);
+    assertThat(f.text()).isEqualTo("Libellé nom");
+    assertThat(fiche.fields().stream().filter(x -> x.name().equals("PRENOM")).findFirst().orElseThrow().text())
+        .isNull();
+  }
+
+  @Test
   void objectsAreSortedWithFrenchCollation() {
     MetaModel m = MetaModelJson.read(modelFile);
     var tables = m.tables().stream().map(t -> !t.name().equals("CONTRAT") ? t

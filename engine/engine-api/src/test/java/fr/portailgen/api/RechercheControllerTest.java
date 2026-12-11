@@ -193,6 +193,19 @@ class RechercheControllerTest {
   }
 
   @Test
+  void rechercheLimiteeAuxPointsEntree() {
+    RowRepository mockRepo = mock(RowRepository.class);
+    when(mockRepo.search(anyString(), anyList(), anyInt(), anyInt())).thenReturn(new Page<>(List.of(), 0, 5, 1));
+    MetaModel limited = new MetaModel(model.source(), model.tables(), model.links(), model.centralTable(),
+        model.shortcuts(), model.seedHints(), List.of("PERSONNE"));
+    try (SearchService svc = new SearchService(limited, mockRepo, new TablePages(limited), Duration.ofSeconds(2))) {
+      SearchResponse r = svc.search("dupont", 5);
+      assertThat(r.groups()).extracting(SearchGroup::table).containsExactly("PERSONNE");
+    }
+    verify(mockRepo, never()).search(eq("ADRESSE"), anyList(), anyInt(), anyInt());
+  }
+
+  @Test
   void timeoutMarksGroupIncomplete() throws Exception {
     RowRepository slow = mock(RowRepository.class);
     when(slow.search(anyString(), anyList(), anyInt(), anyInt())).thenAnswer(inv -> {

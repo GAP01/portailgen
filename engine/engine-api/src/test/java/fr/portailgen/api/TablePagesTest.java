@@ -65,6 +65,42 @@ class TablePagesTest {
     assertThat(page.columns()).extracting("label").containsExactly("Rôle : Date", "L-V_ID", "L-T_ID", "Date");
   }
 
+  private static MetaTable person(List<String> display, List<String> list) {
+    return new MetaTable("PERSONNE", "Personne", List.of(col("ID", SqlType.INTEGER), col("NOM", SqlType.STRING),
+        col("PRENOM", SqlType.STRING), col("VILLE", SqlType.STRING)), List.of("ID"), display, list, List.of(),
+        null);
+  }
+
+  private static TablePages pagesOf(MetaTable t) {
+    return new TablePages(new MetaModel("x", List.of(t), List.of(), "PERSONNE"));
+  }
+
+  @Test
+  void colonnesOuvrantes() {
+    List<String> list = List.of("ID", "NOM", "PRENOM", "VILLE");
+    assertThat(pagesOf(person(List.of("NOM", "PRENOM"), list)).columns(person(List.of("NOM", "PRENOM"), list)))
+        .extracting("opens").containsExactly(false, true, true, false);
+    MetaTable outside = person(List.of("AUTRE"), list);
+    assertThat(pagesOf(outside).columns(outside)).extracting("opens").containsExactly(true, false, false, false);
+  }
+
+  @Test
+  void libelleDeCode() {
+    MetaColumn fam = new MetaColumn("FAM", "Famille", SqlType.STRING, "X", null, null, null, true, false,
+        Map.of("FV1", "Famille vie"));
+    MetaTable t = new MetaTable("T", "T", List.of(col("ID", SqlType.INTEGER), fam), List.of("ID"), List.of("ID"),
+        List.of("ID", "FAM"), List.of(), null);
+    TablePages tp = pagesOf(t);
+    Map<String, Object> row = new LinkedHashMap<>();
+    row.put("ID", 1L);
+    row.put("FAM", "FV1");
+    var cell = tp.summary(t, row).values().get(1);
+    assertThat(cell.text()).isEqualTo("Famille vie");
+    assertThat(cell.value()).isEqualTo("FV1");
+    row.put("FAM", "FV9");
+    assertThat(tp.summary(t, row).values().get(1).text()).isNull();
+  }
+
   @Test
   void nullLinkValueGivesNoLink() {
     Map<String, Object> row = new LinkedHashMap<>();

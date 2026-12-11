@@ -127,7 +127,7 @@ public class SearchService implements AutoCloseable {
   public SearchResponse search(String q, int perType) {
     String query = q.trim();
     List<String> terms = Arrays.stream(query.split("\\s+")).filter(s -> !s.isEmpty()).limit(MAX_TERMS).toList();
-    List<MetaTable> tables = model.tables().stream().filter(t -> !t.searchColumns().isEmpty()).toList();
+    List<MetaTable> tables = model.tables().stream().filter(t -> model.isEntryPoint(t.name()) && !t.searchColumns().isEmpty()).toList();
 
     long perTable = perTableTimeout.toNanos();
     long globalDeadline = System.nanoTime() + globalBudgetNanos();

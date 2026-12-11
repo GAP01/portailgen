@@ -17,9 +17,15 @@ public record MetaColumn(String name, String label, SqlType type, String nativeT
     this(name, label, type, nativeType, length, precision, scale, nullable, hidden, null);
   }
 
-  /** Libellé du code {@code String.valueOf(value)}, ou null (valeur nulle ou code inconnu). */
+  /** Libellé du code {@code String.valueOf(value)} (décimaux sans zéros de fin), ou null (valeur nulle ou code inconnu). */
   @JsonIgnore
   public String codeLabel(Object value) {
-    return value == null ? null : codes.get(String.valueOf(value));
+    if (value == null) {
+      return null;
+    }
+    // 1.00 doit retrouver le code « 1 » : les décimaux sont comparés sans zéros de fin
+    String key = value instanceof java.math.BigDecimal b ? b.stripTrailingZeros().toPlainString()
+        : String.valueOf(value);
+    return codes.get(key);
   }
 }

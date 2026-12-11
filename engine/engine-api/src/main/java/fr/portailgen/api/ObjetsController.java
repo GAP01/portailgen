@@ -115,10 +115,18 @@ public class ObjetsController {
     String central = ctx.model().centralTable();
     return ctx.model().tables().stream()
         .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(central), !t.primaryKey().isEmpty(),
-            count(ctx, t.name())))
-        .sorted(Comparator.comparing(ObjectSummary::central).reversed()
+            ctx.model().isEntryPoint(t.name()), count(ctx, t.name())))
+        .sorted(Comparator.comparing(ObjectSummary::entryPoint).reversed()
+            .thenComparing(s -> entryRank(ctx.model(), s))
+            .thenComparing(Comparator.comparing(ObjectSummary::central).reversed())
             .thenComparing(ObjectSummary::label, TablePages.LABEL_ORDER))
         .toList();
+  }
+
+  /** Rang dans la liste explicite des points d'entrée ; 0 pour tous si la liste est vide. */
+  private static int entryRank(MetaModel model, ObjectSummary s) {
+    int i = model.entryPoints().indexOf(s.name());
+    return i < 0 ? 0 : i;
   }
 
   @GetMapping("/{table}")
@@ -148,7 +156,7 @@ public class ObjetsController {
         continue;
       }
       fields.add(new FieldValue(c.name(), c.label(), c.type().name(), TablePages.json(row.get(c.name())),
-          links.get(c.name())));
+          c.codeLabel(row.get(c.name())), links.get(c.name())));
     }
     BadgeValue badge = null;
     if (t.badge() != null && row.get(t.badge().column()) != null) {
