@@ -49,4 +49,23 @@ class OverridesWriterTest {
     assertThat(json).doesNotContain("null").contains("\n  \"centralTable\"");
     assertThat(tmp.resolve("o.json.tmp")).doesNotExist();
   }
+
+  @Test
+  void echecDuDeplacementNeLaissePasDeTmp() throws Exception {
+    Path target = tmp.resolve("cible");
+    Files.createDirectories(target);
+    Files.writeString(target.resolve("x"), "x");
+    org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+        () -> OverridesWriter.write(Overrides.empty(), target));
+    assertThat(tmp.resolve("cible.tmp")).doesNotExist();
+  }
+
+  @Test
+  void sectionsRacineVidesOmises() throws Exception {
+    Path out = tmp.resolve("o.json");
+    OverridesWriter.write(Overrides.empty(), out);
+    assertThat(Files.readString(out)).doesNotContain("tables").doesNotContain("links")
+        .doesNotContain("shortcuts").doesNotContain("removedLinks");
+    assertThat(Overrides.read(out)).isEqualTo(Overrides.empty());
+  }
 }
