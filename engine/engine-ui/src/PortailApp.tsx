@@ -1,94 +1,115 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createApi, type FicheData, type ObjetInfo } from './api';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { createApi, type Api, type FicheData } from './api';
 import { Breadcrumb } from './Breadcrumb';
-import { Fiche } from './Fiche';
-import { ObjectList } from './ObjectList';
-import { Relations } from './Relations';
+import { EditionContext, type Correction, type Edition, type EditionState } from './edition';
+import { DossierFiche } from './DossierFiche';
+import { Header } from './Header';
+import { Home } from './Home';
+import { ErrorMessage } from './Status';
+import { RelatedView } from './RelatedView';
+import { navigate, toHash, useRoute } from './router';
+import { SearchResults } from './SearchResults';
+import { TableView } from './TableView';
 import { TrailProvider, useTrail } from './TrailContext';
 
-export interface PortailAppProps { apiBaseUrl: string }
-
-type Route = { kind: 'home' } | { kind: 'fiche'; table: string; id: string };
-
-function parseHash(hash: string): Route {
-  const m = /^#\/o\/([^/]+)\/([^/]+)$/.exec(hash);
-  if (m) {
-    try {
-      return { kind: 'fiche', table: decodeURIComponent(m[1]), id: decodeURIComponent(m[2]) };
-    } catch {
-      /* hash mal formé : retour à l'accueil */
-    }
-  }
-  return { kind: 'home' };
+export interface PortailAppProps {
+  apiBaseUrl: string;
+  /** Défaut : « Portail historique ». */
+  title?: string;
+  logoUrl?: string;
+  /** Active le mode édition (atelier) ; absent : portail en lecture seule, sans contrôle. */
+  edition?: Edition;
 }
 
-function useRoute(): Route {
-  const [hash, setHash] = useState(() => window.location.hash);
-  useEffect(() => {
-    const onChange = () => setHash(window.location.hash);
-    window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
-  }, []);
-  return useMemo(() => parseHash(hash), [hash]);
-}
+const open = (table: string, id: string) => navigate({ kind: 'fiche', table, id });
 
-const go = (table: string, id: string) => {
-  window.location.hash = `#/o/${encodeURIComponent(table)}/${encodeURIComponent(id)}`;
-};
-const goHome = () => { window.location.hash = '#/'; };
-
-function Home({ api, onOpen }: { api: ReturnType<typeof createApi>; onOpen: (t: string, i: string) => void }) {
-  const { clear } = useTrail();
-  const [central, setCentral] = useState<ObjetInfo | null | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { clear(); }, [clear]);
-  useEffect(() => {
-    let cancelled = false;
-    api.objets().then(
-      (o) => { if (!cancelled) setCentral(o.find((x) => x.central) ?? null); },
-      (e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); },
-    );
-    return () => { cancelled = true; };
-  }, [api]);
-  if (error) return <p role="alert">{error}</p>;
-  if (central === undefined) return <p>Chargement…</p>;
-  if (central === null) return <p role="alert">Aucun objet central n'est défini dans le métamodèle.</p>;
-  return (
-    <section>
-      <h1>{central.label}</h1>
-      <ObjectList api={api} table={central.name} onOpen={onOpen} />
-    </section>
-  );
-}
-
-function FicheRoute({ api, table, id, onOpen, shown, onShown }: { api: ReturnType<typeof createApi>; table: string; id: string; onOpen: (t: string, i: string) => void; shown: boolean; onShown: () => void }) {
+function FicheRoute({ api, table, id, onShown }: { api: Api; table: string; id: string; onShown: () => void }) {
   const { visit } = useTrail();
   const onLoaded = useCallback((f: FicheData) => {
     visit({ table, id, display: f.display });
     onShown();
   }, [visit, table, id, onShown]);
-  return (
-    <>
-      <Fiche api={api} table={table} id={id} onOpen={onOpen} onLoaded={onLoaded} />
-      {shown && <Relations api={api} table={table} id={id} onOpen={onOpen} />}
-    </>
-  );
+  return <DossierFiche api={api} table={table} id={id} onOpen={open} onLoaded={onLoaded} />;
 }
 
-function Shell({ apiBaseUrl }: PortailAppProps) {
+/** « Voir tout » : le parent est ajouté au fil, la vue complète est la page courante. */
+function RelatedRoute({ api, table, id, linkId }: { api: Api; table: string; id: string; linkId: string }) {
+  const { visit } = useTrail();
+  const onLoaded = useCallback((f: FicheData) => visit({ table, id, display: f.display }), [visit, table, id]);
+  return <RelatedView api={api} table={table} id={id} linkId={linkId} onOpen={open} onLoaded={onLoaded} />;
+}
+
+function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl, edition }: PortailAppProps) {
   const api = useMemo(() => createApi(apiBaseUrl), [apiBaseUrl]);
   const route = useRoute();
+  const { clear } = useTrail();
   const [shownKey, setShownKey] = useState<string | null>(null);
   const routeKey = route.kind === 'fiche' ? route.table + '/' + route.id : null;
   const onShown = useCallback(() => setShownKey(routeKey), [routeKey]);
-  return (
+
+  // Accueil, recherche et listes sont des points d'entrée : le fil repart de zéro.
+  const entryPoint = route.kind === 'home' || route.kind === 'search' || route.kind === 'table';
+  useEffect(() => { if (entryPoint) clear(); }, [entryPoint, route, clear]);
+
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [notice, setNotice] = useState<{ error?: string; warnings: string[] }>({ warnings: [] });
+  const editionState = useMemo<EditionState | null>(() => edition ? {
+    edition,
+    correct: async (c: Correction, onError?: (message: string) => void) => {
+      try {
+        const warnings = await edition.apply(c);
+        setNotice({ warnings });
+        setRefreshKey((k) => k + 1);
+        return true;
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        if (onError) onError(message); else setNotice({ error: message, warnings: [] });
+        return false;
+      }
+    },
+    fail: (e: unknown) => setNotice({ error: e instanceof Error ? e.message : String(e), warnings: [] }),
+  } : null, [edition]);
+
+  const hash = toHash(route);
+  useEffect(() => { setNotice({ warnings: [] }); }, [hash]);
+
+  const goHome = useCallback(() => { clear(); navigate({ kind: 'home' }); }, [clear]);
+  const initialQuery = route.kind === 'search' ? route.q : route.kind === 'table' ? route.q : undefined;
+
+  let body;
+  switch (route.kind) {
+    case 'home':
+      body = <Home api={api} title={title} />;
+      break;
+    case 'search':
+      body = <SearchResults key={route.q} api={api} q={route.q} onOpen={open} />;
+      break;
+    case 'table':
+      body = <TableView api={api} table={route.table} q={route.q} onOpen={open} />;
+      break;
+    case 'fiche':
+      body = <FicheRoute key={routeKey} api={api} table={route.table} id={route.id} onShown={onShown} />;
+      break;
+    case 'related':
+      body = <RelatedRoute key={`${route.table}/${route.id}/${route.linkId}`} api={api} table={route.table} id={route.id} linkId={route.linkId} />;
+      break;
+  }
+  const app = (
     <div className="pg-app">
-      <Breadcrumb onHome={goHome} onOpen={go} current={route.kind === 'fiche' && shownKey === routeKey ? route : null} />
-      {route.kind === 'home'
-        ? <Home api={api} onOpen={go} />
-        : <FicheRoute key={route.table + '/' + route.id} api={api} table={route.table} id={route.id} onOpen={go} shown={shownKey === routeKey} onShown={onShown} />}
+      {route.kind !== 'home' && (
+        <Header title={title} logoUrl={logoUrl} onHome={goHome} onSearch={(q) => navigate({ kind: 'search', q })} initialQuery={initialQuery} />
+      )}
+      <main className="pg-main">
+        {route.kind !== 'home' && (
+          <Breadcrumb onHome={goHome} onOpen={open} current={route.kind === 'fiche' && shownKey === routeKey ? route : null} />
+        )}
+        {notice.error && <ErrorMessage message={notice.error} />}
+        {notice.warnings.map((w, i) => <p key={i} className="pg-status pg-warning" role="status">{w}</p>)}
+        <Fragment key={refreshKey}>{body}</Fragment>
+      </main>
     </div>
   );
+  return editionState ? <EditionContext.Provider value={editionState}>{app}</EditionContext.Provider> : app;
 }
 
 export function PortailApp(props: PortailAppProps) {

@@ -1,0 +1,9 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: sioucs
+      POSTGRES_USER: sioucs
+      POSTGRES_PASSWORD: sioucs
+    ports:
+      - "5434:5432"

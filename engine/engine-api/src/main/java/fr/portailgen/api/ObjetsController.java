@@ -3,22 +3,27 @@ package fr.portailgen.api;
 import fr.portailgen.api.dto.FieldValue;
 import fr.portailgen.api.dto.LinkRef;
 import fr.portailgen.api.dto.ObjectSummary;
-import fr.portailgen.api.dto.PageResponse;
 import fr.portailgen.api.dto.Relation;
 import fr.portailgen.api.dto.RowDetail;
-import fr.portailgen.api.dto.RowSummary;
+import fr.portailgen.api.dto.TablePage;
+import fr.portailgen.api.dto.BadgeValue;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaLink;
 import fr.portailgen.core.model.MetaModel;
+import fr.portailgen.core.model.MetaShortcut;
 import fr.portailgen.core.model.MetaTable;
-import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -36,12 +41,43 @@ public class ObjetsController {
   private static final int DEFAULT_SIZE = 20;
   private static final int MAX_SIZE = 100;
 
-  private final MetaModel model;
-  private final RowRepository repo;
+  private static final Logger LOG = LoggerFactory.getLogger(ObjetsController.class);
 
-  public ObjetsController(MetaModel model, RowRepository repo) {
-    this.model = model;
-    this.repo = repo;
+  private final PortailContextSource source;
+  /** Comptages mis en cache pour un contexte donné ; un autre contexte repart d'un cache vide. */
+  private volatile Counts counts;
+
+  private record Counts(PortailContext ctx, Map<String, Long> byTable) {
+  }
+
+  public ObjetsController(PortailContextSource source) {
+    this.source = source;
+  }
+
+  private Map<String, Long> countsOf(PortailContext ctx) {
+    Counts c = counts;
+    if (c == null || c.ctx() != ctx) {
+      c = new Counts(ctx, new ConcurrentHashMap<>());
+      counts = c;
+    }
+    return c.byTable();
+  }
+
+  /** Nombre de lignes mis en cache ; null si le comptage échoue (l'échec n'est pas mis en cache). */
+  private Long count(PortailContext ctx, String table) {
+    Map<String, Long> cache = countsOf(ctx);
+    Long cached = cache.get(table);
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      long n = ctx.repo().countAll(table);
+      cache.put(table, n);
+      return n;
+    } catch (DataAccessException e) {
+      LOG.warn("Comptage impossible pour la table {} : {}", table, e.getMessage());
+      return null;
+    }
   }
 
   @ExceptionHandler(UnknownObjectException.class)
@@ -49,8 +85,8 @@ public class ObjetsController {
     return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", NOT_FOUND));
   }
 
-  private MetaTable table(String name) {
-    return model.table(name).orElseThrow(() -> new UnknownObjectException("Table inconnue"));
+  private static MetaTable table(PortailContext ctx, String name) {
+    return ctx.model().table(name).orElseThrow(() -> new UnknownObjectException("Table inconnue"));
   }
 
   private static List<String> decode(String id) {
@@ -61,68 +97,8 @@ public class ObjetsController {
     }
   }
 
-  private Map<String, Object> load(MetaTable t, String id) {
-    return repo.findById(t.name(), decode(id)).orElseThrow(() -> new UnknownObjectException("Ligne absente"));
-  }
-
-  /** Valeur JSON : dates ISO-8601, decimaux en chaine, entiers en nombre. */
-  static Object json(Object v) {
-    if (v == null) {
-      return null;
-    }
-    if (v instanceof java.sql.Timestamp ts) {
-      return ts.toLocalDateTime().toString();
-    }
-    if (v instanceof java.sql.Date d) {
-      return d.toLocalDate().toString();
-    }
-    if (v instanceof BigDecimal b) {
-      return b.toPlainString();
-    }
-    if (v instanceof Number || v instanceof Boolean || v instanceof String) {
-      return v;
-    }
-    return v.toString();
-  }
-
-  private static String display(MetaTable t, Map<String, Object> row) {
-    List<String> parts = new ArrayList<>();
-    for (String c : t.displayColumns()) {
-      Object v = json(row.get(c));
-      if (v != null) {
-        parts.add(v.toString());
-      }
-    }
-    String joined = String.join(" ", parts);
-    if (!joined.isBlank()) {
-      return joined;
-    }
-    // Aucune valeur d'affichage : libellé de l'objet + clé, pour que la ligne reste visible et cliquable.
-    List<String> key = new ArrayList<>();
-    for (String c : t.primaryKey()) {
-      Object v = json(row.get(c));
-      if (v != null) {
-        key.add(v.toString());
-      }
-    }
-    return key.isEmpty() ? t.label() + " (sans clé)" : t.label() + " " + String.join(" ", key);
-  }
-
-  private static String idOf(MetaTable t, Map<String, Object> row) {
-    if (t.primaryKey().isEmpty()) {
-      return null;
-    }
-    List<Object> key = new ArrayList<>();
-    for (String c : t.primaryKey()) {
-      key.add(row.get(c));
-    }
-    return RowId.encode(key);
-  }
-
-  private PageResponse<RowSummary> toPage(MetaTable t, Page<Map<String, Object>> p) {
-    return new PageResponse<>(
-        p.items().stream().map(r -> new RowSummary(idOf(t, r), display(t, r))).toList(), p.page(), p.size(),
-        p.total());
+  private static Map<String, Object> load(PortailContext ctx, MetaTable t, String id) {
+    return ctx.repo().findById(t.name(), decode(id)).orElseThrow(() -> new UnknownObjectException("Ligne absente"));
   }
 
   private static int clampPage(int page) {
@@ -135,62 +111,93 @@ public class ObjetsController {
 
   @GetMapping
   public List<ObjectSummary> objects() {
-    return model.tables().stream()
-        .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(model.centralTable()),
-            !t.primaryKey().isEmpty()))
+    PortailContext ctx = source.current();
+    String central = ctx.model().centralTable();
+    return ctx.model().tables().stream()
+        .map(t -> new ObjectSummary(t.name(), t.label(), t.name().equals(central), !t.primaryKey().isEmpty(),
+            ctx.model().isEntryPoint(t.name()), count(ctx, t.name())))
+        .sorted(Comparator.comparing(ObjectSummary::entryPoint).reversed()
+            .thenComparing(s -> entryRank(ctx.model(), s))
+            .thenComparing(Comparator.comparing(ObjectSummary::central).reversed())
+            .thenComparing(ObjectSummary::label, TablePages.LABEL_ORDER))
         .toList();
   }
 
+  /** Rang dans la liste explicite des points d'entrée ; 0 pour tous si la liste est vide. */
+  private static int entryRank(MetaModel model, ObjectSummary s) {
+    int i = model.entryPoints().indexOf(s.name());
+    return i < 0 ? 0 : i;
+  }
+
   @GetMapping("/{table}")
-  public PageResponse<RowSummary> list(@PathVariable String table, @RequestParam(defaultValue = "0") int page,
-      @RequestParam(defaultValue = "20") int size) {
-    MetaTable t = table(table);
-    return toPage(t, repo.page(t.name(), clampPage(page), clampSize(size)));
+  public TablePage list(@PathVariable String table, @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String q) {
+    PortailContext ctx = source.current();
+    RowRepository repo = ctx.repo();
+    TablePages pages = ctx.pages();
+    MetaTable t = table(ctx, table);
+    String query = q == null ? "" : q.trim();
+    if (query.length() < 2) {
+      return pages.page(t, repo.page(t.name(), clampPage(page), clampSize(size)));
+    }
+    List<String> terms = Arrays.stream(query.split("\\s+")).limit(SearchService.MAX_TERMS).toList();
+    return pages.page(t, repo.search(t.name(), terms, clampPage(page), clampSize(size)));
   }
 
   @GetMapping("/{table}/{id}")
   public RowDetail fiche(@PathVariable String table, @PathVariable String id) {
-    MetaTable t = table(table);
-    Map<String, Object> row = load(t, id);
-    Map<String, LinkRef> links = new HashMap<>();
-    for (MetaLink l : model.linksFrom(t.name())) {
-      LinkRef ref = linkTarget(l, row);
-      if (ref != null) {
-        links.putIfAbsent(l.fromColumns().get(0), ref);
-      }
-    }
+    PortailContext ctx = source.current();
+    MetaTable t = table(ctx, table);
+    Map<String, Object> row = load(ctx, t, id);
+    Map<String, LinkRef> links = withLabels(ctx, ctx.pages().outgoingLinks(t, row));
     List<FieldValue> fields = new ArrayList<>();
     for (MetaColumn c : t.columns()) {
       if (c.hidden()) {
         continue;
       }
-      fields.add(new FieldValue(c.name(), c.label(), c.type().name(), json(row.get(c.name())),
-          links.get(c.name())));
+      fields.add(new FieldValue(c.name(), c.label(), c.type().name(), TablePages.json(row.get(c.name())),
+          c.codeLabel(row.get(c.name())), links.get(c.name())));
     }
-    return new RowDetail(t.name(), t.label(), idOf(t, row), display(t, row), fields);
+    BadgeValue badge = null;
+    if (t.badge() != null && row.get(t.badge().column()) != null) {
+      MetaColumn bc = t.columns().stream().filter(c -> c.name().equals(t.badge().column())).findFirst()
+          .orElseThrow();
+      badge = new BadgeValue(t.badge().text(), TablePages.json(row.get(bc.name())), bc.type().name());
+    }
+    return new RowDetail(t.name(), t.label(), TablePages.idOf(t, row), TablePages.display(t, row), fields, badge);
   }
 
-  /** Cible navigable d'un lien sortant : null si une valeur est nulle ou si la cible n'est pas adressable. */
-  private LinkRef linkTarget(MetaLink l, Map<String, Object> row) {
-    MetaTable target = model.table(l.toTable()).orElse(null);
-    if (target == null || target.primaryKey().isEmpty() || !target.primaryKey().equals(l.toColumns())) {
-      return null;
-    }
-    List<Object> values = new ArrayList<>();
-    for (String c : l.fromColumns()) {
-      Object v = row.get(c);
-      if (v == null) {
-        return null;
+  /**
+   * Ajoute à chaque lien sortant le libellé d'affichage de la ligne cible (une lecture par clé primaire par lien).
+   * Ligne cible absente ou illisible : lien sans libellé, jamais une erreur.
+   */
+  private static Map<String, LinkRef> withLabels(PortailContext ctx, Map<String, LinkRef> links) {
+    Map<String, LinkRef> out = new HashMap<>();
+    for (Map.Entry<String, LinkRef> e : links.entrySet()) {
+      LinkRef ref = e.getValue();
+      String label = null;
+      try {
+        MetaTable target = ctx.model().table(ref.table()).orElse(null);
+        if (target != null) {
+          label = ctx.repo().findById(target.name(), RowId.decode(ref.id())).map(r -> TablePages.display(target, r))
+              .orElse(null);
+        }
+      } catch (DataAccessException | IllegalArgumentException ex) {
+        LOG.warn("Libellé du lien {} -> {} indisponible : {}", e.getKey(), ref.table(), ex.getMessage());
       }
-      values.add(v);
+      out.put(e.getKey(), new LinkRef(ref.table(), ref.id(), label));
     }
-    return new LinkRef(l.toTable(), RowId.encode(values));
+    return out;
   }
 
   @GetMapping("/{table}/{id}/relations")
   public List<Relation> relations(@PathVariable String table, @PathVariable String id) {
-    MetaTable t = table(table);
-    Map<String, Object> row = load(t, id);
+    PortailContext ctx = source.current();
+    MetaModel model = ctx.model();
+    RowRepository repo = ctx.repo();
+    TablePages pages = ctx.pages();
+    MetaTable t = table(ctx, table);
+    Map<String, Object> row = load(ctx, t, id);
     List<String> pk = decode(id);
     List<Relation> parents = new ArrayList<>();
     List<MetaLink> parentLinks = new ArrayList<>();
@@ -201,7 +208,7 @@ public class ObjetsController {
       }
       long count = 0;
       String targetId = null;
-      LinkRef ref = linkTarget(l, row);
+      LinkRef ref = pages.linkTarget(l, row);
       if (ref != null && repo.findById(l.toTable(), RowId.decode(ref.id())).isPresent()) {
         count = 1;
         targetId = ref.id();
@@ -213,30 +220,43 @@ public class ObjetsController {
     List<Relation> children = new ArrayList<>();
     List<MetaLink> childLinks = new ArrayList<>();
     Set<String> seen = new HashSet<>();
+    List<MetaShortcut> shortcuts = model.shortcutsFrom(t.name());
     for (MetaLink l : model.linksTo(t.name())) {
       MetaTable child = model.table(l.fromTable()).orElse(null);
-      if (child == null || !seen.add(l.id())) {
+      if (child == null || !seen.add(l.id()) || replacedByShortcut(shortcuts, l)) {
         continue;
       }
       childLinks.add(l);
       children.add(new Relation(l.id(), "CHILDREN", child.name(), child.label(), l.kind().name(),
           repo.countChildren(t.name(), pk, l.id()), null));
     }
-    parents = disambiguate(parents, parentLinks);
-    children = disambiguate(children, childLinks);
-    Comparator<Relation> byLabel = Comparator.comparing(Relation::label, String.CASE_INSENSITIVE_ORDER);
+    parents = disambiguate(model, parents, parentLinks);
+    children = disambiguate(model, children, childLinks);
+    Comparator<Relation> byLabel = Comparator.comparing(Relation::label, TablePages.LABEL_ORDER);
     parents.sort(byLabel);
     children.sort(byLabel);
-    List<Relation> all = new ArrayList<>(parents);
+    List<Relation> all = new ArrayList<>();
+    for (MetaShortcut s : shortcuts.stream()
+        .sorted(Comparator.comparing(MetaShortcut::label, TablePages.LABEL_ORDER)).toList()) {
+      all.add(new Relation(s.id(), "SHORTCUT", s.targetTable(), s.label(), "SHORTCUT",
+          repo.countShortcut(s, pk), null));
+    }
+    all.addAll(parents);
     all.addAll(children);
     return all;
+  }
+
+  /** Section enfants masquée : le lien via(fromColumn) -> table est celui d'un raccourci de la table. */
+  private static boolean replacedByShortcut(List<MetaShortcut> shortcuts, MetaLink l) {
+    return shortcuts.stream().anyMatch(s -> l.fromTable().equals(s.via()) && l.toTable().equals(s.table())
+        && l.fromColumns().equals(List.of(s.fromColumn())));
   }
 
   /**
    * Même objet présent plusieurs fois dans un sens, ou lien vers soi-même : le libellé précise la colonne du
    * lien, « Personne (Conjoint ou partenaire) ».
    */
-  private List<Relation> disambiguate(List<Relation> relations, List<MetaLink> links) {
+  private static List<Relation> disambiguate(MetaModel model, List<Relation> relations, List<MetaLink> links) {
     Map<String, Integer> perTable = new HashMap<>();
     for (Relation r : relations) {
       perTable.merge(r.table(), 1, Integer::sum);
@@ -258,14 +278,25 @@ public class ObjetsController {
   }
 
   @GetMapping("/{table}/{id}/relations/{linkId}")
-  public PageResponse<RowSummary> children(@PathVariable String table, @PathVariable String id,
+  public TablePage children(@PathVariable String table, @PathVariable String id,
       @PathVariable String linkId, @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    MetaTable t = table(table);
-    load(t, id);
+    PortailContext ctx = source.current();
+    MetaModel model = ctx.model();
+    RowRepository repo = ctx.repo();
+    TablePages pages = ctx.pages();
+    MetaTable t = table(ctx, table);
+    load(ctx, t, id);
+    MetaShortcut shortcut = model.shortcuts().stream().filter(x -> x.id().equals(linkId)).findFirst().orElse(null);
+    if (shortcut != null) {
+      if (!shortcut.table().equals(t.name())) {
+        throw new UnknownObjectException("Lien inconnu");
+      }
+      return pages.shortcutPage(shortcut, repo.shortcut(shortcut, decode(id), clampPage(page), clampSize(size)));
+    }
     MetaLink l = model.links().stream().filter(x -> x.id().equals(linkId)).findFirst()
         .orElseThrow(() -> new UnknownObjectException("Lien inconnu"));
-    MetaTable child = table(l.fromTable());
-    return toPage(child, repo.children(t.name(), decode(id), linkId, clampPage(page), clampSize(size)));
+    MetaTable child = table(ctx, l.fromTable());
+    return pages.page(child, repo.children(t.name(), decode(id), linkId, clampPage(page), clampSize(size)));
   }
 }

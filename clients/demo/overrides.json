@@ -1,12 +1,62 @@
 {
   "centralTable": "PERSONNE",
   "tables": {
-    "PERSONNE": { "label": "Personne" },
+    "PERSONNE": {
+      "label": "Personne",
+      "badge": { "column": "DT_DECES", "text": "Décédé le {value}" },
+      "columns": {
+        "ID_PERSONNE": { "label": "Identifiant" },
+        "PRENOM": { "label": "Prénom" },
+        "DT_DECES": { "label": "Date de décès" }
+      }
+    },
     "CONTRAT": {
       "label": "Contrat",
       "displayColumns": ["NUM_CTR"],
       "columns": {
-        "DT_TERME": { "label": "Date de terme" }
+        "NUM_CTR": { "label": "N° de contrat" },
+        "ASSURE_R_PERSONNE": { "label": "Assuré" },
+        "CD_PRODUIT": { "label": "Produit" },
+        "DT_EFF_CTR": { "label": "Date d'effet" },
+        "DT_TERME": { "label": "Date de terme" },
+        "MT_EPARGNE": { "label": "Épargne (euros)" }
+      }
+    },
+    "BENEFICIAIRE": {
+      "label": "Bénéficiaire",
+      "listColumns": ["NUM_ORDRE", "BENEF_R_PERSONNE", "QUOTE_PART", "NUM_CTR"],
+      "columns": {
+        "NUM_CTR": { "label": "N° de contrat" },
+        "NUM_ORDRE": { "label": "Rang" },
+        "BENEF_R_PERSONNE": { "label": "Bénéficiaire" },
+        "QUOTE_PART": { "label": "Quote-part" }
+      }
+    },
+    "VERSEMENT": {
+      "label": "Versement",
+      "columns": {
+        "ID_VERS": { "label": "N° de versement" },
+        "NUM_CTR": { "label": "N° de contrat" },
+        "DT_VERS": { "label": "Date du versement" },
+        "MT_VERS": { "label": "Montant (euros)" }
+      }
+    },
+    "ADRESSE": {
+      "label": "Adresse",
+      "columns": {
+        "ID_ADR": { "label": "Identifiant" },
+        "PERS_R_PERSONNE": { "label": "Personne" },
+        "LIGNE1": { "label": "Adresse" },
+        "CP": { "label": "Code postal" },
+        "VILLE": { "label": "Ville" }
+      }
+    },
+    "JOURNAL_EDITION": {
+      "label": "Journal d'édition",
+      "columns": {
+        "CTR_R_CONTRAT": { "label": "Contrat" },
+        "DT_EDITION": { "label": "Date d'édition" },
+        "LB_DOC": { "label": "Document" }
       }
     }
   },

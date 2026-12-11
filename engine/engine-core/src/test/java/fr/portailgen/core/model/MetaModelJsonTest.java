@@ -20,6 +20,16 @@ class MetaModelJsonTest {
   }
 
   @Test
+  void roundTripListSearchColumnsAndBadge(@TempDir Path dir) {
+    var model = new MetaModel("test", List.of(new MetaTable("PERSONNE", "Personne",
+        List.of(new MetaColumn("NOM", "Nom", SqlType.STRING, "VARCHAR2", 10, null, null, true, false)),
+        List.of(), List.of("NOM"), List.of("NOM"), List.of("NOM"), new MetaBadge("NOM", "Nom {value}"))),
+        List.of(), "PERSONNE");
+    MetaModelJson.write(model, dir.resolve("m.json"));
+    assertThat(MetaModelJson.read(dir.resolve("m.json"))).isEqualTo(model);
+  }
+
+  @Test
   void linkId() {
     assertThat(MetaLink.idOf("BENEFICIAIRE", List.of("NUM_CTR"), "CONTRAT")).isEqualTo("BENEFICIAIRE(NUM_CTR)->CONTRAT");
     assertThat(MetaLink.idOf("CONTRAT", List.of("A", "B"), "PERSONNE")).isEqualTo("CONTRAT(A,B)->PERSONNE");
@@ -43,5 +53,26 @@ class MetaModelJsonTest {
     var json = Files.readString(dir.resolve("m.json"));
     assertThat(json).doesNotContain("linksFrom", "linksTo", "\"table\"").contains("\n");
     assertThat(MetaModelJson.read(dir.resolve("m.json"))).isEqualTo(model);
+  }
+
+  @Test
+  void ancienFormatSansRaccourcis(@TempDir Path dir) throws Exception {
+    Files.writeString(dir.resolve("old.json"),
+        "{\"source\":\"x\",\"tables\":[],\"links\":[],\"centralTable\":null}");
+    MetaModel m = MetaModelJson.read(dir.resolve("old.json"));
+    assertThat(m.shortcuts()).isEmpty();
+    assertThat(m.seedHints().tables()).isEmpty();
+  }
+
+  @Test
+  void roundTripRaccourcisEtIndications(@TempDir Path dir) {
+    var model = new MetaModel("test", List.of(), List.of(), "P",
+        List.of(new MetaShortcut(MetaShortcut.idOf("P", "V", "A", "B"), "P", "V", "A", "B", "C", "Contrats",
+            List.of("D"))),
+        new MetaSeedHints(java.util.Map.of("V", new MetaSeedHints.TableSeed("A", 1,
+            java.util.Map.of("D", new MetaSeedHints.ColumnFake("code", List.of("X", "Y")))))));
+    MetaModelJson.write(model, dir.resolve("m.json"));
+    assertThat(MetaModelJson.read(dir.resolve("m.json"))).isEqualTo(model);
+    assertThat(model.shortcutsFrom("P")).hasSize(1);
   }
 }

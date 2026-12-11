@@ -1,0 +1,7 @@
+server:
+  port: 8090
+  # API sans authentification qui écrit des fichiers : écoute locale uniquement
+  address: 127.0.0.1
+# Projet ouvert (dossier clients/<nom>), relatif au répertoire de lancement ; surchargeable : --atelier.projet=...
+atelier:
+  projet: ../../clients/sioucs

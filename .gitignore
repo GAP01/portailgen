@@ -5,6 +5,10 @@ dist/
 *.iml
 .idea/
 clients/demo/metamodel.json
+clients/sioucs/metamodel.json
 
 # Documents client (confidentiels, hors dépôt)
 *.docx
+
+# Documents de travail du client (confidentiels : modèle, extractions réelles, transcriptions)
+Doc de travail/

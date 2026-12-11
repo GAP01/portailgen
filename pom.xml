@@ -12,7 +12,9 @@
     <module>engine/engine-core</module>
     <module>engine/engine-api</module>
     <module>engine/engine-cli</module>
+    <module>engine/engine-atelier</module>
     <module>clients/demo/backend</module>
+    <module>clients/sioucs/backend</module>
   </modules>
 
   <properties>

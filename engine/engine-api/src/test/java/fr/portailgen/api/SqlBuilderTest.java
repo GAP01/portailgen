@@ -87,4 +87,60 @@ class SqlBuilderTest {
     assertThat(new SqlBuilder().selectPage(t, 0, 20).sql())
         .isEqualTo("SELECT \"A\", \"B\" FROM \"K\" ORDER BY \"A\", \"B\" LIMIT ? OFFSET ?");
   }
+
+  final MetaTable personne = new MetaTable("PERSONNE", "Personne",
+      List.of(col("ID_PERSONNE", SqlType.INTEGER, false), col("NOM", SqlType.STRING, false),
+          col("PRENOM", SqlType.STRING, false), col("DT_NAISS", SqlType.DATE, false),
+          col("DT_DECES", SqlType.DATE, true)),
+      List.of("ID_PERSONNE"), List.of("NOM", "PRENOM"), List.of("NOM", "PRENOM", "DT_NAISS"),
+      List.of("ID_PERSONNE", "NOM", "PRENOM"), new fr.portailgen.core.model.MetaBadge("DT_DECES", "Décédé"));
+
+  @Test
+  void searchClauseQuotesColumnsAndBindsTerms() {
+    var c = new SqlBuilder().searchClause(personne, List.of("Dupont", "jean"), "Dupont jean");
+    assertThat(c.sql()).contains("lower(translate(\"NOM\", ").contains(") LIKE ? ESCAPE '\\'")
+        .doesNotContain("upont").doesNotContain("jean");
+    assertThat(c.sql()).contains(") AND (");
+    assertThat(c.params()).containsExactly("Dupont", "%dupont%", "%dupont%", "jean", "%jean%",
+        "%jean%");
+  }
+
+  @Test
+  void numericSearchColumnUsesEquality() {
+    var c = new SqlBuilder().searchClause(personne, List.of("12"), "12");
+    assertThat(c.sql()).contains("CAST(\"ID_PERSONNE\" AS TEXT) = ?");
+    assertThat(c.params()).containsExactly("12", "%12%", "%12%");
+  }
+
+  @Test
+  void searchPageSelectsListAndBadgeColumnsAndOrdersByRankThenKey() {
+    var b = new SqlBuilder();
+    var c = b.searchClause(personne, List.of("dupont"), "dupont");
+    String sql = b.selectSearchPage(personne, c).sql();
+    assertThat(sql).contains("\"DT_DECES\"").contains("ORDER BY CASE WHEN").endsWith(
+        "\"ID_PERSONNE\" LIMIT ? OFFSET ?").doesNotContain("dupont");
+    assertThat(b.countSearch(personne, c).sql()).startsWith("SELECT COUNT(*) FROM \"PERSONNE\" WHERE ");
+  }
+
+  @Test
+  void shortcutJoinsViaAndTargetWithOneBoundValue() {
+    var p = new MetaTable("PEPERSON", "Personne", List.of(col("ID", SqlType.INTEGER, false)), List.of("ID"), List.of());
+    var target = new MetaTable("CESTI", "Souscription",
+        List.of(col("ID", SqlType.INTEGER, false), col("NUM", SqlType.STRING, false)), List.of("ID"), List.of("NUM"));
+    var via = new MetaTable("CLADRROL", "Rôle", List.of(col("ID", SqlType.INTEGER, false), col("R_P", SqlType.INTEGER, false),
+        col("R_S", SqlType.INTEGER, false), col("DDEB", SqlType.DATE, false)), List.of("ID"), List.of());
+    var s = new fr.portailgen.core.model.MetaShortcut("id", "PEPERSON", "CLADRROL", "R_P", "R_S", "CESTI",
+        "Souscriptions", List.of("DDEB"));
+    var b = new SqlBuilder(null, "hist");
+    var q = b.selectShortcut(s, via, target, 0, 20);
+    assertThat(q.sql()).isEqualTo("SELECT t.\"ID\", t.\"NUM\", v.\"DDEB\" AS \"via:DDEB\""
+        + " FROM \"hist\".\"CLADRROL\" v JOIN \"hist\".\"CESTI\" t ON t.\"ID\" = v.\"R_S\""
+        + " WHERE v.\"R_P\" = ? ORDER BY t.\"ID\", v.\"ID\" LIMIT ? OFFSET ?");
+    assertThat(q.sql().chars().filter(ch -> ch == '?').count()).isEqualTo(3);
+    assertThat(q.paramColumns()).containsExactly("R_P");
+    var c = b.countShortcut(s, via, target);
+    assertThat(c.sql()).isEqualTo("SELECT COUNT(*) FROM \"hist\".\"CLADRROL\" v JOIN \"hist\".\"CESTI\" t"
+        + " ON t.\"ID\" = v.\"R_S\" WHERE v.\"R_P\" = ?");
+    assertThat(c.sql().chars().filter(ch -> ch == '?').count()).isEqualTo(1);
+  }
 }

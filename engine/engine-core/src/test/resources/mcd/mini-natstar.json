@@ -1,0 +1,31 @@
+{
+  "ZZCLIENT": {
+    "descr": "Client (Classe historisée)",
+    "PK_ZZCLIENT": { "descr": "Clé primaire", "kind": "PRIMARY", "variable": "CLI_IIDE" },
+    "CLI_VNOM": { "descr": "Nom du client", "text": "Nom" },
+    "CLI_DDATNAI": { "descr": "Date de naissance du client", "text": null },
+    "CLI_FMONTOT": { "descr": "Montant total" },
+    "CLI_EINDACT": { "descr": "Indicateur d'activité" },
+    "CLI_VCALCUL": { "descr": "Attribut calculé", "memory": "YES" },
+    "CLIMS_CTR_LST": { "descr": "Contrats du client", "kind": "SETOF", "refclass": "ZZCONTRAT", "backref": "CTR_R_CLI_TITU" },
+    "CLI_R_PAY_RESID": { "descr": "Pays de résidence", "kind": "REFTO", "refclass": "ZZPAYS" },
+    "CLI_TCURIEUX": { "descr": "Type inattendu" }
+  },
+  "ZZPHYS": {
+    "descr": "Client physique",
+    "PK_ZZPHYS": { "descr": "Clé primaire", "kind": "PRIMARY", "variable": "PHS_IIDE", "inherit": "ZZCLIENT" },
+    "PHS_VPROF": { "descr": "Profession", "text": "Profession" }
+  },
+  "ZZCONTRAT": {
+    "descr": "Contrat",
+    "CTR_IIDE": { "descr": "Identifiant du contrat" },
+    "CTRRCNUMSOC": { "descr": "Numéro de sociétaire" },
+    "CTR_R_CLI_TITU": { "descr": "Titulaire", "kind": "REFTO", "refclass": "ZZCLIENT" },
+    "CTR_R_CTR_ORIG": { "descr": "Contrat d'origine", "kind": "REFTO", "refclass": "ZZCONTRAT" },
+    "CTR_R_PRD_PROD": { "descr": "Produit", "kind": "REFTO", "refclass": "ZZPROD" }
+  },
+  "ZZPROD": {
+    "descr": "Produit",
+    "PK_ZZPROD": { "descr": "Clé primaire", "kind": "PRIMARY", "variable": "PRD_CCODPROD" }
+  }
+}

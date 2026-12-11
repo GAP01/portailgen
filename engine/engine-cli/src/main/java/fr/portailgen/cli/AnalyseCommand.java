@@ -4,6 +4,7 @@ import fr.portailgen.core.ddl.OracleDdlReader;
 import fr.portailgen.core.detect.AnalysisReport;
 import fr.portailgen.core.detect.Detector;
 import fr.portailgen.core.introspect.PostgresIntrospector;
+import fr.portailgen.core.mcd.McdReader;
 import fr.portailgen.core.model.MetaModelJson;
 import fr.portailgen.core.overrides.Overrides;
 import fr.portailgen.core.overrides.OverridesMerger;
@@ -19,7 +20,7 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
-/** Analyse un DDL Oracle ou un schéma PostgreSQL et écrit le métamodèle. */
+/** Analyse un DDL Oracle, un MCD NatStar ou un schéma PostgreSQL et écrit le métamodèle. */
 @Command(name = "analyse", mixinStandardHelpOptions = true,
     description = "Analyse un schéma et écrit le métamodèle JSON")
 final class AnalyseCommand implements Callable<Integer> {
@@ -27,6 +28,9 @@ final class AnalyseCommand implements Callable<Integer> {
   static final class Source {
     @Option(names = "--ddl", description = "Fichier .sql ou répertoire de scripts DDL Oracle")
     Path ddl;
+
+    @Option(names = "--mcd", description = "Modèle NatStar exporté en JSON (MCD)")
+    Path mcd;
 
     @ArgGroup(exclusive = false)
     Jdbc jdbc;
@@ -70,6 +74,16 @@ final class AnalyseCommand implements Callable<Integer> {
         throw new InputException("DDL illisible (" + source.ddl + ") : " + e.getMessage());
       }
       label = source.ddl.toString();
+    } else if (source.mcd != null) {
+      if (!Files.exists(source.mcd)) {
+        throw new InputException("MCD introuvable : " + source.mcd);
+      }
+      try {
+        raw = McdReader.read(source.mcd);
+      } catch (RuntimeException e) {
+        throw new InputException("MCD illisible (" + source.mcd + ") : " + e.getMessage());
+      }
+      label = "mcd:" + source.mcd.getFileName();
     } else {
       Jdbc j = source.jdbc;
       PGSimpleDataSource ds = new PGSimpleDataSource();

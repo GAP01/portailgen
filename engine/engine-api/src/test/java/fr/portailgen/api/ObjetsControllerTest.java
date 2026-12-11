@@ -15,6 +15,7 @@ import fr.portailgen.core.seed.DemoSchemaWriter;
 import fr.portailgen.core.seed.FakeDataGenerator;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
@@ -75,6 +76,11 @@ class ObjetsControllerTest {
 
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
+
+  /** Contrôleur sur un contexte fixe construit pour le test (sans recherche globale). */
+  static ObjetsController controller(MetaModel m, RowRepository repo) {
+    return new ObjetsController(PortailContextSource.fixed(new PortailContext(m, repo, new TablePages(m), null)));
+  }
 
   @Test
   void listsObjects() throws Exception {
@@ -238,7 +244,7 @@ class ObjetsControllerTest {
                 c.name(), c.label(), c.type(), c.nativeType(), c.length(), c.precision(), c.scale(),
                 c.nullable(), true)).toList(), t.primaryKey(), t.displayColumns())).toList();
     MetaModel hidden = new MetaModel(m.source(), tables, m.links(), m.centralTable());
-    var ctl = new ObjetsController(hidden, new RowRepository(jdbc, hidden));
+    var ctl = controller(hidden, new RowRepository(jdbc, hidden));
     var fiche = ctl.fiche("CONTRAT", RowId.encode(List.of(ctr)));
     assertThat(fiche.fields()).extracting(f -> f.name()).doesNotContain("ASSURE_R_PERSONNE");
     var rel = ctl.relations("CONTRAT", RowId.encode(List.of(ctr))).stream()
@@ -263,5 +269,197 @@ class ObjetsControllerTest {
     assertThat(body).contains("\"label\":\"Personne (Conjoint ou partenaire)\"");
     // les autres relations gardent le libellé simple
     assertThat(body).contains("\"label\":\"Contrat\"").doesNotContain("\"label\":\"Contrat (");
+  }
+
+  @Test
+  void listReturnsColumnsAndAlignedValues() throws Exception {
+    mvc.perform(get("/api/v1/objets/PERSONNE"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.columns[0].name").value("NOM"))
+        .andExpect(jsonPath("$.columns[0].label").value("Nom"))
+        .andExpect(jsonPath("$.columns.length()").value(4))
+        .andExpect(jsonPath("$.items[0].values.length()").value(4))
+        .andExpect(jsonPath("$.items[0].display").exists());
+  }
+
+  @Test
+  void listFiltersWithQ() throws Exception {
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\", \"PRENOM\") VALUES (700010, 'DUPONTEL', 'Qux')");
+    try {
+      String body = mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "dupontel"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+          .andExpect(jsonPath("$.items[*].values[0].value",
+              org.hamcrest.Matchers.hasItem("DUPONTEL")))
+          .andReturn().getResponse().getContentAsString();
+      assertThat(body.toUpperCase()).contains("DUPONTEL");
+    } finally {
+      jdbc.update("DELETE FROM \"PERSONNE\" WHERE \"ID_PERSONNE\" = 700010");
+    }
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "a")).andExpect(jsonPath("$.total").value(50));
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "  ")).andExpect(jsonPath("$.total").value(50));
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", "zzzzzzzz")).andExpect(jsonPath("$.total").value(0));
+    mvc.perform(get("/api/v1/objets/JOURNAL_EDITION").param("q", "abc")).andExpect(jsonPath("$.total").value(0));
+  }
+
+  @Test
+  void childrenReturnTablePage() throws Exception {
+    String ctr = jdbc.queryForObject(
+        "SELECT \"NUM_CTR\" FROM \"VERSEMENT\" GROUP BY 1 ORDER BY count(*) DESC LIMIT 1", String.class);
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}/relations/{linkId}", RowId.encode(List.of(ctr)),
+            "VERSEMENT(NUM_CTR)->CONTRAT").param("size", "5"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.columns").isNotEmpty())
+        .andExpect(jsonPath("$.items.length()").value(org.hamcrest.Matchers.lessThanOrEqualTo(5)));
+  }
+
+  @Test
+  void ficheHasBadgeWhenValueNotNull() throws Exception {
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\", \"DT_DECES\") VALUES (700001, 'DEFUNT', DATE '2020-05-17')");
+    jdbc.update("INSERT INTO \"PERSONNE\" (\"ID_PERSONNE\", \"NOM\") VALUES (700002, 'VIVANT')");
+    try {
+      mvc.perform(get("/api/v1/objets/PERSONNE/{id}", RowId.encode(List.of(700001L))))
+          .andExpect(jsonPath("$.badge.text").value("Décédé le {value}"))
+          .andExpect(jsonPath("$.badge.type").value("DATE"))
+          .andExpect(jsonPath("$.badge.value").value("2020-05-17"));
+      mvc.perform(get("/api/v1/objets/PERSONNE/{id}", RowId.encode(List.of(700002L))))
+          .andExpect(jsonPath("$.badge").value(org.hamcrest.Matchers.nullValue()));
+    } finally {
+      jdbc.update("DELETE FROM \"PERSONNE\" WHERE \"ID_PERSONNE\" IN (700001, 700002)");
+    }
+  }
+
+  @Test
+  void objectsHaveCountsCentralFirst() throws Exception {
+    mvc.perform(get("/api/v1/objets"))
+        .andExpect(jsonPath("$[0].central").value(true))
+        .andExpect(jsonPath("$[0].name").value("PERSONNE"))
+        .andExpect(jsonPath("$[0].count").value(50))
+        .andExpect(jsonPath("$[?(@.name=='CONTRAT')].count").value(
+            jdbc.queryForObject("SELECT count(*) FROM \"CONTRAT\"", Long.class).intValue()));
+  }
+
+  @Test
+  void unknownTableWithQIs404() throws Exception {
+    mvc.perform(get("/api/v1/objets/NOPE").param("q", "x")).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void objectCountFailureYieldsNullCountNotError() {
+    MetaModel m = MetaModelJson.read(modelFile);
+    var ghost = new fr.portailgen.core.model.MetaTable("GHOST", "Fantome", List.of(
+        new fr.portailgen.core.model.MetaColumn("ID", "ID", fr.portailgen.core.model.SqlType.INTEGER, "bigint",
+            null, null, null, false, false)), List.of("ID"), List.of("ID"));
+    var tables = new ArrayList<>(m.tables());
+    tables.add(ghost);
+    MetaModel withGhost = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var ctl = controller(withGhost, new RowRepository(jdbc, withGhost));
+    var objs = ctl.objects();
+    assertThat(objs).filteredOn(o -> o.name().equals("GHOST")).singleElement()
+        .satisfies(o -> assertThat(o.count()).isNull());
+    assertThat(objs).filteredOn(o -> !o.name().equals("GHOST")).allSatisfy(o -> assertThat(o.count()).isNotNull());
+    // l'échec n'est pas mis en cache : la table apparue ensuite est comptée
+    jdbc.execute("CREATE TABLE \"GHOST\" (\"ID\" bigint PRIMARY KEY)");
+    try {
+      assertThat(ctl.objects()).filteredOn(o -> o.name().equals("GHOST")).singleElement()
+          .satisfies(o -> assertThat(o.count()).isEqualTo(0L));
+    } finally {
+      jdbc.execute("DROP TABLE \"GHOST\"");
+    }
+  }
+
+  @Test
+  void parentLinkCarriesTargetDisplayLabel() throws Exception {
+    String ctr = jdbc.queryForObject("SELECT \"NUM_CTR\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" <> 'ORPH/~% é' LIMIT 1",
+        String.class);
+    Long pers = jdbc.queryForObject("SELECT \"ASSURE_R_PERSONNE\" FROM \"CONTRAT\" WHERE \"NUM_CTR\" = ?",
+        Long.class, ctr);
+    String personDisplay = com.jayway.jsonpath.JsonPath.read(mvc.perform(get("/api/v1/objets/PERSONNE/{id}",
+        RowId.encode(List.of(pers)))).andReturn().getResponse().getContentAsString(), "$.display");
+    assertThat(personDisplay).isNotBlank().isNotEqualTo(String.valueOf(pers));
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}", RowId.encode(List.of(ctr))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fields[?(@.name=='ASSURE_R_PERSONNE')].link.label").value(personDisplay));
+  }
+
+  @Test
+  void parentLinkWithoutTargetRowHasNoLabel() throws Exception {
+    mvc.perform(get("/api/v1/objets/CONTRAT/{id}", RowId.encode(List.of("ORPH/~% é"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fields[?(@.name=='ASSURE_R_PERSONNE')].link.id")
+            .value(RowId.encode(List.of(987654321L))))
+        .andExpect(jsonPath("$.fields[?(@.name=='ASSURE_R_PERSONNE')].link.label")
+            .value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
+  }
+
+  @Test
+  void listFilterCapsTermsLikeSearch() {
+    RowRepository mockRepo = org.mockito.Mockito.mock(RowRepository.class);
+    org.mockito.Mockito.when(mockRepo.search(org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyInt(),
+        org.mockito.ArgumentMatchers.anyInt())).thenReturn(new Page<>(List.of(), 0, 20, 0));
+    MetaModel m = MetaModelJson.read(modelFile);
+    var ctl = controller(m, mockRepo);
+    String many = String.join(" ", java.util.stream.IntStream.range(0, 5000).mapToObj(i -> "t" + i).toList());
+    ctl.list("PERSONNE", 0, 20, many);
+    @SuppressWarnings("unchecked")
+    org.mockito.ArgumentCaptor<List<String>> terms = org.mockito.ArgumentCaptor.forClass(List.class);
+    org.mockito.Mockito.verify(mockRepo).search(org.mockito.ArgumentMatchers.eq("PERSONNE"), terms.capture(),
+        org.mockito.ArgumentMatchers.eq(0), org.mockito.ArgumentMatchers.eq(20));
+    assertThat(terms.getValue()).hasSize(SearchService.MAX_TERMS);
+  }
+
+  @Test
+  void listFilterWithHugeQueryIsNotAnError() throws Exception {
+    String many = String.join(" ", java.util.stream.IntStream.range(0, 20000).mapToObj(i -> "t" + i).toList());
+    mvc.perform(get("/api/v1/objets/PERSONNE").param("q", many))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(0));
+  }
+
+  @Test
+  void pointsEntreeEnTete() {
+    MetaModel m = MetaModelJson.read(modelFile);
+    MetaModel withEntries = new MetaModel(m.source(), m.tables(), m.links(), m.centralTable(), m.shortcuts(),
+        m.seedHints(), List.of("CONTRAT", "PERSONNE"));
+    var objs = controller(withEntries, new RowRepository(jdbc, withEntries)).objects();
+    assertThat(objs).extracting(o -> o.name()).startsWith("CONTRAT", "PERSONNE");
+    assertThat(objs).filteredOn(o -> o.entryPoint()).extracting(o -> o.name())
+        .containsExactly("CONTRAT", "PERSONNE");
+  }
+
+  @Test
+  void ficheTranscodee() {
+    Map<String, Object> first = jdbc.queryForMap(
+        "SELECT \"ID_PERSONNE\", \"NOM\" FROM \"PERSONNE\" ORDER BY \"ID_PERSONNE\" LIMIT 1");
+    Long id = ((Number) first.get("ID_PERSONNE")).longValue();
+    String nom = (String) first.get("NOM");
+    MetaModel m = MetaModelJson.read(modelFile);
+    var tables = m.tables().stream().map(t -> !t.name().equals("PERSONNE") ? t
+        : new fr.portailgen.core.model.MetaTable(t.name(), t.label(), t.columns().stream()
+            .map(c -> !c.name().equals("NOM") ? c : new fr.portailgen.core.model.MetaColumn(
+                c.name(), c.label(), c.type(), c.nativeType(), c.length(), c.precision(), c.scale(),
+                c.nullable(), c.hidden(), Map.of(nom, "Libellé nom"))).toList(), t.primaryKey(),
+            t.displayColumns())).toList();
+    MetaModel coded = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var fiche = controller(coded, new RowRepository(jdbc, coded)).fiche("PERSONNE", RowId.encode(List.of(id)));
+    var f = fiche.fields().stream().filter(x -> x.name().equals("NOM")).findFirst().orElseThrow();
+    assertThat(f.value()).isEqualTo(nom);
+    assertThat(f.text()).isEqualTo("Libellé nom");
+    assertThat(fiche.fields().stream().filter(x -> x.name().equals("PRENOM")).findFirst().orElseThrow().text())
+        .isNull();
+  }
+
+  @Test
+  void objectsAreSortedWithFrenchCollation() {
+    MetaModel m = MetaModelJson.read(modelFile);
+    var tables = m.tables().stream().map(t -> !t.name().equals("CONTRAT") ? t
+        : new fr.portailgen.core.model.MetaTable(t.name(), "Échéance", t.columns(), t.primaryKey(),
+            t.displayColumns(), t.listColumns(), t.searchColumns(), t.badge())).toList();
+    MetaModel relabeled = new MetaModel(m.source(), tables, m.links(), m.centralTable());
+    var ctl = controller(relabeled, new RowRepository(jdbc, relabeled));
+    List<String> labels = ctl.objects().stream().map(o -> o.label()).toList();
+    assertThat(labels.indexOf("Échéance")).isLessThan(labels.indexOf("Versement"));
+    assertThat(labels.get(0)).isEqualTo("Personne");
   }
 }

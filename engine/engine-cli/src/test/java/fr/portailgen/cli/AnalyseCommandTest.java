@@ -79,6 +79,31 @@ class AnalyseCommandTest {
     assertThat(r.err()).contains("m.json");
   }
 
+  private static final String MCD = "src/test/resources/mcd/mini-natstar.json";
+
+  @Test
+  void analyseMcd(@TempDir Path dir) {
+    Path outFile = dir.resolve("metamodel.json");
+    Result r = run("analyse", "--mcd", MCD, "--out", outFile.toString());
+    assertThat(r.code()).isZero();
+    assertThat(MetaModelJson.read(outFile).source()).isEqualTo("mcd:mini-natstar.json");
+    assertThat(r.out()).contains("Métamodèle écrit");
+  }
+
+  @Test
+  void mcdEtDdlExclusifs(@TempDir Path dir) {
+    Result r = run("analyse", "--mcd", MCD, "--ddl", DDL, "--out", dir.resolve("m.json").toString());
+    assertThat(r.code()).isNotZero();
+  }
+
+  @Test
+  void mcdIntrouvable(@TempDir Path dir) {
+    Result r = run("analyse", "--mcd", dir.resolve("absent.json").toString(), "--out",
+        dir.resolve("m.json").toString());
+    assertThat(r.code()).isNotZero();
+    assertThat(r.err()).contains("MCD introuvable");
+  }
+
   @Test
   void badJdbcIsInputError(@TempDir Path dir) throws Exception {
     Path mm = dir.resolve("m.json");
