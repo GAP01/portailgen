@@ -162,7 +162,14 @@ public final class OverridesMerger {
       for (Map.Entry<String, Overrides.ColumnOverride> ce : to.columns().entrySet()) {
         Overrides.ColumnOverride co = ce.getValue();
         Optional<MetaColumn> col = t.get().columns().stream().filter(c -> c.name().equals(ce.getKey())).findFirst();
-        if (col.isEmpty() || (co.fake() == null && (co.fakeValues() == null || co.fakeValues().isEmpty()))) {
+        if (col.isEmpty()) {
+          continue;
+        }
+        if (co.fake() == null && (co.fakeValues() == null || co.fakeValues().isEmpty())) {
+          if (co.codes() != null && !co.codes().isEmpty()
+              && MetaSeedHints.compatibleTypes("code").contains(col.get().type())) {
+            fakes.put(ce.getKey(), new MetaSeedHints.ColumnFake("code", List.copyOf(co.codes().keySet())));
+          }
           continue;
         }
         String where = t.get().name() + "." + ce.getKey();
@@ -220,7 +227,8 @@ public final class OverridesMerger {
         continue;
       }
       cols.add(new MetaColumn(c.name(), co.label() != null ? co.label() : c.label(), c.type(), c.nativeType(),
-          c.length(), c.precision(), c.scale(), c.nullable(), co.hidden() != null ? co.hidden() : c.hidden()));
+          c.length(), c.precision(), c.scale(), c.nullable(), co.hidden() != null ? co.hidden() : c.hidden(),
+          co.codes() != null ? new LinkedHashMap<>(co.codes()) : c.codes()));
     }
     for (String cn : o.columns().keySet()) {
       if (t.columns().stream().noneMatch(c -> c.name().equals(cn))) {
