@@ -2,6 +2,18 @@ import { useState } from 'react';
 import type { AtelierApi, ImportPreview } from './atelierApi';
 import { Warnings } from './Warnings';
 
+/**
+ * Contenu d'un CSV : UTF-8 (BOM retiré) s'il est valide, sinon Windows-1252, l'encodage du
+ * « CSV (séparateur : point-virgule) » d'Excel en français.
+ */
+export function decodeCsv(buffer: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder('windows-1252').decode(buffer);
+  }
+}
+
 export function ImportCsv({ api }: { api: AtelierApi }) {
   const [text, setText] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -17,7 +29,7 @@ export function ImportCsv({ api }: { api: AtelierApi }) {
     if (!file) return;
     setBusy(true);
     try {
-      const content = await file.text();
+      const content = decodeCsv(await file.arrayBuffer());
       setText(content);
       setPreview(await api.previewCsv(content));
     } catch (e) {

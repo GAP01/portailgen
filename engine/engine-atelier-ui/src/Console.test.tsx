@@ -38,6 +38,28 @@ describe('Console', () => {
     expect(seed).toHaveBeenCalledTimes(1);
   });
 
+  it('nombre de personnes : espaces (insécables compris) acceptés', async () => {
+    const seed = vi.fn().mockResolvedValue({ state: 'DONE', message: 'ok', warnings: [] });
+    render(<Console api={fakeApi({ seed })} />);
+    for (const [typed, rows] of [['10 000', 10000], ['2\u00a0500', 2500], ['1\u202f000', 1000]] as const) {
+      seed.mockClear();
+      fireEvent.change(screen.getByLabelText('Nombre de personnes'), { target: { value: typed } });
+      fireEvent.click(screen.getByRole('button', { name: 'Générer les données' }));
+      await waitFor(() => expect(seed).toHaveBeenCalledWith({ rows, force: false }));
+    }
+  });
+
+  it('nombre de personnes invalide : erreur en français, rien n\'est lancé', async () => {
+    const seed = vi.fn();
+    render(<Console api={fakeApi({ seed })} />);
+    for (const typed of ['dix', '0', '', '-5', '1,5']) {
+      fireEvent.change(screen.getByLabelText('Nombre de personnes'), { target: { value: typed } });
+      fireEvent.click(screen.getByRole('button', { name: 'Générer les données' }));
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Nombre de personnes invalide/);
+    }
+    expect(seed).not.toHaveBeenCalled();
+  });
+
   it('vide le mot de passe après l\'analyse', async () => {
     const analyse = vi.fn().mockResolvedValue({ tables: 1, columns: 1, links: 0, centralTable: null, warnings: [] });
     render(<Console api={fakeApi({ analyse })} />);

@@ -20,12 +20,16 @@ const LAST_OPENING = 'Au moins une colonne doit ouvrir la fiche';
 
 export function DataTable({ columns, rows, table, openable, onOpen, highlight }: DataTableProps) {
   const ed = useEdition();
+  // Aucune colonne ouvrante : table sans clé primaire, rien à basculer.
   const openingCount = columns.filter((c) => c.opens).length;
   const toggleOpens = async (col: ColumnInfo) => {
     if (!ed) return;
     try {
       const all = await ed.edition.columns(table);
-      const current = all.filter((c) => c.opens).map((c) => c.name);
+      // Ordre des colonnes d'affichage conservé : il fait aussi le titre des fiches (« NOM PRENOM »).
+      const current = all.filter((c) => c.opens)
+        .sort((a, b) => (a.opensRank ?? 0) - (b.opensRank ?? 0))
+        .map((c) => c.name);
       const next = current.includes(col.name) ? current.filter((n) => n !== col.name) : [...current, col.name];
       if (next.length === 0) { ed.fail(new Error(LAST_OPENING)); return; }
       await ed.correct({ type: 'openColumns', table, columns: next });
@@ -56,7 +60,7 @@ export function DataTable({ columns, rows, table, openable, onOpen, highlight }:
             {columns.map((c) => (
               <th key={c.name} scope="col" className={numClass(c)}>
                 {c.label}
-                {ed && openable && (
+                {ed && openable && openingCount > 0 && !c.name.startsWith('via:') && (
                   <button
                     type="button" className={c.opens ? 'pg-tool pg-tool-on' : 'pg-tool'} aria-pressed={c.opens}
                     aria-label={`Ouvre la fiche : ${c.label}`}

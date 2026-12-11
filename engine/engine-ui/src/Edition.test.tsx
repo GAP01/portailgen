@@ -20,9 +20,9 @@ const fiche = {
   badge: null,
 };
 const cols: EditColumn[] = [
-  { name: 'NOM', label: 'Nom', detectedLabel: 'Nom', hidden: false, codes: {}, opens: true },
-  { name: 'VILLE', label: 'Ville', detectedLabel: 'Ville', hidden: false, codes: {}, opens: false },
-  { name: 'SECRET', label: 'Secret', detectedLabel: 'Secret', hidden: true, codes: {}, opens: false },
+  { name: 'NOM', label: 'Nom', detectedLabel: 'Nom', hidden: false, codes: {}, opens: true, opensRank: 0 },
+  { name: 'VILLE', label: 'Ville', detectedLabel: 'Ville', hidden: false, codes: {}, opens: false, opensRank: null },
+  { name: 'SECRET', label: 'Secret', detectedLabel: 'Secret', hidden: true, codes: {}, opens: false, opensRank: null },
 ];
 function fake(over: Partial<Edition> = {}): Edition {
   return {
@@ -44,14 +44,14 @@ test('sans edition, aucun contrôle', async () => {
 });
 
 test('épingle d’accueil : tables hors points d’entrée en grisé', async () => {
-  stubFetch(routes);
+  stubFetch({ ...routes, '/objets': [...objets, { name: 'CONTRAT', label: 'Contrats', central: false, openable: true, entryPoint: true, count: 3 }] });
   const edition = fake();
   render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
   const tile = await screen.findByText('Adresses');
   expect(tile.closest('button')?.className).toContain('pg-tile-off');
   fireEvent.click(screen.getByRole('button', { name: /Ajouter aux points d'entrée/ }));
   expect(edition.apply).toHaveBeenCalledWith({ type: 'entryPoint', table: 'ADRESSE', active: true });
-  fireEvent.click(screen.getByRole('button', { name: /Retirer des points d'entrée/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Retirer des points d'entrée : Personnes/ }));
   expect(edition.apply).toHaveBeenCalledWith({ type: 'entryPoint', table: 'PERSONNE', active: false });
 });
 
@@ -62,6 +62,27 @@ async function openFiche(edition: Edition) {
   await screen.findByRole('heading', { level: 1, name: 'DUPONT Jean' });
   return f;
 }
+
+test('épingle : le dernier point d’entrée ne peut pas être retiré', async () => {
+  stubFetch(routes);
+  render(<PortailApp apiBaseUrl="/api/v1" edition={fake()} />);
+  await screen.findByText('Adresses');
+  const pin = screen.getByRole('button', { name: /Retirer des points d'entrée : Personnes/ }) as HTMLButtonElement;
+  expect(pin.disabled).toBe(true);
+  expect(pin.title).toBe("Au moins un point d'entrée est nécessaire");
+  expect((screen.getByRole('button', { name: /Ajouter aux points d'entrée/ }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test('renommer sans changer le libellé : annulation, rien n’est envoyé', async () => {
+  const edition = fake();
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Renommer Nom' }));
+  const input = screen.getByRole('textbox', { name: 'Libellé du champ Nom' });
+  fireEvent.change(input, { target: { value: ' Nom ' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  expect(edition.apply).not.toHaveBeenCalled();
+});
 
 test('renommer un champ : Entrée valide, Échap annule, vide = null', async () => {
   const edition = fake();
@@ -182,9 +203,9 @@ test('codes : erreur d’enregistrement affichée dans le dialogue, qui reste ou
 });
 
 const twoOpening: EditColumn[] = [
-  { name: 'NOM', label: 'Nom', detectedLabel: 'Nom', hidden: false, codes: {}, opens: true },
-  { name: 'PRENOM', label: 'Prénom', detectedLabel: 'Prénom', hidden: false, codes: {}, opens: true },
-  { name: 'VILLE', label: 'Ville', detectedLabel: 'Ville', hidden: false, codes: {}, opens: false },
+  { name: 'NOM', label: 'Nom', detectedLabel: 'Nom', hidden: false, codes: {}, opens: true, opensRank: 0 },
+  { name: 'PRENOM', label: 'Prénom', detectedLabel: 'Prénom', hidden: false, codes: {}, opens: true, opensRank: 1 },
+  { name: 'VILLE', label: 'Ville', detectedLabel: 'Ville', hidden: false, codes: {}, opens: false, opensRank: null },
 ];
 function tableRoutes(opening: string[]) {
   stubFetch({
@@ -215,4 +236,13 @@ test('dernière colonne d’ouverture : bascule désactivée', async () => {
   const btn = await screen.findByRole('button', { name: 'Ouvre la fiche : Nom' }) as HTMLButtonElement;
   expect(btn.disabled).toBe(true);
   expect(btn.title).toBe('Au moins une colonne doit ouvrir la fiche');
+});
+
+test('colonnes d’ouverture : l’ordre des colonnes d’affichage est conservé (titre des fiches)', async () => {
+  tableRoutes(['NOM', 'PRENOM']);
+  const reversed = twoOpening.map((c) => ({ ...c, opensRank: c.name === 'NOM' ? 1 : c.name === 'PRENOM' ? 0 : null }));
+  const edition = fake({ columns: vi.fn(async () => reversed) });
+  render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ouvre la fiche : Ville' }));
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'openColumns', table: 'PERSONNE', columns: ['PRENOM', 'NOM', 'VILLE'] }));
 });

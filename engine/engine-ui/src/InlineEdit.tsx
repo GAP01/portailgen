@@ -8,7 +8,7 @@ export interface InlineEditProps {
   onCancel: () => void;
 }
 
-/** Saisie sur place : Entrée valide, Échap annule. Reste ouvert si l'enregistrement échoue. */
+/** Saisie sur place : Entrée valide (un libellé inchangé annule), Échap annule. Reste ouvert si l'enregistrement échoue. */
 export function InlineEdit({ label, initial, onCommit, onCancel }: InlineEditProps) {
   const [value, setValue] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -17,6 +17,7 @@ export function InlineEdit({ label, initial, onCommit, onCancel }: InlineEditPro
     setBusy(true);
     try {
       const v = value.trim();
+      if (v === initial.trim()) { onCancel(); return; }
       await onCommit(v === '' ? null : v);
     } finally {
       setBusy(false);

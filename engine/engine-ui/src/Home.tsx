@@ -29,6 +29,7 @@ export function Home({ api, title }: HomeProps) {
     );
     return () => { cancelled = true; };
   }, [apiRef, editing]);
+  const entryCount = objets ? objets.filter((o) => o.entryPoint).length : 0;
   const ordered = objets && (editing ? [...objets.filter((o) => o.entryPoint), ...objets.filter((o) => !o.entryPoint)] : objets);
   return (
     <section className="pg-home">
@@ -69,6 +70,9 @@ export function Home({ api, title }: HomeProps) {
                     <button
                       type="button" className="pg-tool"
                       aria-label={o.entryPoint ? `Retirer des points d'entrée : ${o.label}` : `Ajouter aux points d'entrée : ${o.label}`}
+                      // Retirer le dernier ramènerait toutes les tables à l'accueil.
+                      disabled={o.entryPoint && entryCount <= 1}
+                      title={o.entryPoint && entryCount <= 1 ? "Au moins un point d'entrée est nécessaire" : undefined}
                       onClick={() => void ed.correct({ type: 'entryPoint', table: o.name, active: !o.entryPoint })}
                     >📌</button>
                   </span>

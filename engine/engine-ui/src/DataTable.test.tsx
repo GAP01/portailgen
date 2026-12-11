@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DataTable } from './DataTable';
 import type { ColumnInfo, RowSummary } from './api';
+import { EditionContext, type EditionState } from './edition';
 
 afterEach(cleanup);
 
@@ -83,4 +84,32 @@ test('DataTable : affiche le libellé de code, valeur brute en infobulle', () =>
   render(<DataTable columns={cols} rows={r} table="T" openable onOpen={() => {}} />);
   expect(screen.getByText('Famille vie').getAttribute('title')).toBe('FV1');
   expect(screen.queryByText('FV1')).toBeNull();
+});
+
+function withEdition(ui: React.ReactElement) {
+  const state: EditionState = {
+    edition: { apply: vi.fn(async () => []), columns: vi.fn(async () => []), values: vi.fn(async () => []) },
+    correct: vi.fn(async () => true),
+    fail: vi.fn(),
+  };
+  return render(<EditionContext.Provider value={state}>{ui}</EditionContext.Provider>);
+}
+
+test('mode édition : pas de bascule d’ouverture sur les colonnes via: (raccourcis)', () => {
+  const cols: ColumnInfo[] = [
+    { name: 'NOM', label: 'Nom', type: 'STRING', opens: true },
+    { name: 'via:LIB', label: 'Contrat', type: 'STRING', opens: false },
+  ];
+  withEdition(<DataTable columns={cols} rows={[]} table="PERSONNE" openable onOpen={() => {}} />);
+  expect(screen.getByRole('button', { name: 'Ouvre la fiche : Nom' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Ouvre la fiche : Contrat' })).toBeNull();
+});
+
+test('mode édition : pas de bascule d’ouverture sur une table sans clé primaire', () => {
+  const cols: ColumnInfo[] = [
+    { name: 'A', label: 'A', type: 'STRING', opens: false },
+    { name: 'B', label: 'B', type: 'STRING', opens: false },
+  ];
+  withEdition(<DataTable columns={cols} rows={[]} table="SANS_CLE" openable onOpen={() => {}} />);
+  expect(screen.queryAllByRole('button', { name: /Ouvre la fiche/ })).toHaveLength(0);
 });

@@ -69,8 +69,15 @@ export function Console({ api, onOpenPortal }: { api: AtelierApi; onOpenPortal?:
 
   async function startSeed(force: boolean) {
     setSeedError(null);
+    // « 10 000 » : espaces, insécables et fines insécables (séparateurs de milliers français) ignorés.
+    const digits = rows.replace(/[\s\u00a0\u202f]/g, '');
+    const n = /^\d+$/.test(digits) ? Number(digits) : NaN;
+    if (!Number.isSafeInteger(n) || n < 1) {
+      setSeedError(`Nombre de personnes invalide : « ${rows} » (nombre entier, au moins 1).`);
+      return;
+    }
     try {
-      setSeed(await api.seed({ rows: Number(rows) || undefined, force }));
+      setSeed(await api.seed({ rows: n, force }));
     } catch (e) {
       setSeedError((e as Error).message);
     }

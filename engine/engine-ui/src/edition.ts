@@ -14,7 +14,10 @@ export interface EditColumn {
   detectedLabel: string;
   hidden: boolean;
   codes: Record<string, string>;
+  /** Même règle que `ColumnInfo.opens` de l'API (colonnes d'affichage, sinon la première colonne de la liste). */
   opens: boolean;
+  /** Rang parmi les colonnes d'affichage (ordre du titre des fiches) ; null si la colonne n'ouvre pas. */
+  opensRank: number | null;
 }
 
 /** Accès à l'atelier : injecté dans `PortailApp` pour activer le mode édition. */
