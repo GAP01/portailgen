@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Api, FicheData, RelationInfo, TablePage } from './api';
+import { CodesDialog } from './CodesDialog';
 import { DataTable } from './DataTable';
+import { useEdition, type EditColumn } from './edition';
+import { InlineEdit } from './InlineEdit';
 import { EMPTY, formatBadge, formatCell } from './format';
 import { toHash } from './router';
 import { ErrorMessage, Loading, NotFound } from './Status';
@@ -64,6 +67,20 @@ function Section({ api, table, id, relation, onOpen }: SectionProps) {
 
 export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheProps) {
   const data = useDossierData(api, table, id, onLoaded);
+  const ed = useEdition();
+  const edition = ed?.edition;
+  const [editCols, setEditCols] = useState<EditColumn[]>([]);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [codesFor, setCodesFor] = useState<{ name: string; label: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!edition) return;
+    edition.columns(table).then(
+      (c) => { if (!cancelled) setEditCols(c); },
+      () => { /* les champs masqués ne sont simplement pas listés */ },
+    );
+    return () => { cancelled = true; };
+  }, [edition, table]);
   if (data.status === 'loading') return <Loading />;
   if (data.status === 'notFound') return <NotFound />;
   if (data.status === 'error') return <ErrorMessage message={data.message} />;
@@ -88,7 +105,29 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
             const link = f.link;
             return (
               <div key={f.name} className="pg-field">
-                <dt>{f.label}</dt>
+                <dt>
+                  {ed && renaming === f.name
+                    ? (
+                      <InlineEdit
+                        label={`Libellé du champ ${f.label}`}
+                        initial={f.label}
+                        onCancel={() => setRenaming(null)}
+                        onCommit={async (label) => {
+                          const ok = await ed.correct({ type: 'columnLabel', table, column: f.name, label });
+                          if (ok) setRenaming(null);
+                          return ok;
+                        }}
+                      />
+                    )
+                    : f.label}
+                  {ed && (
+                    <span className="pg-field-tools">
+                      <button type="button" className="pg-tool" aria-label={`Renommer ${f.label}`} onClick={() => setRenaming(f.name)}>✎</button>
+                      <button type="button" className="pg-tool" aria-label={`Masquer ${f.label}`} onClick={() => void ed.correct({ type: 'columnHidden', table, column: f.name, hidden: true })}>👁</button>
+                      <button type="button" className="pg-tool" aria-label={`Codes de ${f.label}`} onClick={() => setCodesFor({ name: f.name, label: f.label })}>Codes</button>
+                    </span>
+                  )}
+                </dt>
                 <dd>
                   {link && text !== EMPTY
                     ? <button type="button" className="pg-link" onClick={() => onOpen(link.table, link.id)}>{link.label ?? text}</button>
@@ -97,8 +136,26 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
               </div>
             );
           })}
+          {ed && editCols.filter((c) => c.hidden).map((c) => (
+            <div key={c.name} className="pg-field pg-field-off">
+              <dt>
+                {c.label}
+                <span className="pg-field-tools">
+                  <button type="button" className="pg-tool" aria-label={`Afficher ${c.label}`} onClick={() => void ed.correct({ type: 'columnHidden', table, column: c.name, hidden: false })}>🚫</button>
+                </span>
+              </dt>
+              <dd />
+            </div>
+          ))}
         </dl>
       </header>
+      {ed && codesFor && (
+        <CodesDialog
+          edition={ed.edition} table={table} column={codesFor.name} label={codesFor.label}
+          onSave={(codes) => ed.correct({ type: 'columnCodes', table, column: codesFor.name, codes })}
+          onClose={() => setCodesFor(null)}
+        />
+      )}
       {filled.map((r) => (
         <Section key={r.linkId} api={api} table={table} id={id} relation={r} onOpen={onOpen} />
       ))}

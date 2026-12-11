@@ -14,3 +14,4 @@ export { Highlight } from './Highlight';
 export { useDelayed } from './useDelayed';
 export { Loading, Empty, ErrorMessage, NotFound } from './Status';
 export { PortailApp, type PortailAppProps } from './PortailApp';
+export type { Correction, EditColumn, Edition } from './edition';

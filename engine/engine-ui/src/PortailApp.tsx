@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { createApi, type Api, type FicheData } from './api';
 import { Breadcrumb } from './Breadcrumb';
+import { EditionContext, type Correction, type Edition, type EditionState } from './edition';
 import { DossierFiche } from './DossierFiche';
 import { Header } from './Header';
 import { Home } from './Home';
+import { ErrorMessage } from './Status';
 import { RelatedView } from './RelatedView';
 import { navigate, useRoute } from './router';
 import { SearchResults } from './SearchResults';
@@ -15,6 +17,8 @@ export interface PortailAppProps {
   /** Défaut : « Portail historique ». */
   title?: string;
   logoUrl?: string;
+  /** Active le mode édition (atelier) ; absent : portail en lecture seule, sans contrôle. */
+  edition?: Edition;
 }
 
 const open = (table: string, id: string) => navigate({ kind: 'fiche', table, id });
@@ -35,7 +39,7 @@ function RelatedRoute({ api, table, id, linkId }: { api: Api; table: string; id:
   return <RelatedView api={api} table={table} id={id} linkId={linkId} onOpen={open} onLoaded={onLoaded} />;
 }
 
-function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl }: PortailAppProps) {
+function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl, edition }: PortailAppProps) {
   const api = useMemo(() => createApi(apiBaseUrl), [apiBaseUrl]);
   const route = useRoute();
   const { clear } = useTrail();
@@ -46,6 +50,24 @@ function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl }: PortailApp
   // Accueil, recherche et listes sont des points d'entrée : le fil repart de zéro.
   const entryPoint = route.kind === 'home' || route.kind === 'search' || route.kind === 'table';
   useEffect(() => { if (entryPoint) clear(); }, [entryPoint, route, clear]);
+
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [notice, setNotice] = useState<{ error?: string; warnings: string[] }>({ warnings: [] });
+  const editionState = useMemo<EditionState | null>(() => edition ? {
+    edition,
+    correct: async (c: Correction) => {
+      try {
+        const warnings = await edition.apply(c);
+        setNotice({ warnings });
+        setRefreshKey((k) => k + 1);
+        return true;
+      } catch (e) {
+        setNotice({ error: e instanceof Error ? e.message : String(e), warnings: [] });
+        return false;
+      }
+    },
+    fail: (e: unknown) => setNotice({ error: e instanceof Error ? e.message : String(e), warnings: [] }),
+  } : null, [edition]);
 
   const goHome = useCallback(() => { clear(); navigate({ kind: 'home' }); }, [clear]);
   const initialQuery = route.kind === 'search' ? route.q : route.kind === 'table' ? route.q : undefined;
@@ -68,7 +90,7 @@ function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl }: PortailApp
       body = <RelatedRoute key={`${route.table}/${route.id}/${route.linkId}`} api={api} table={route.table} id={route.id} linkId={route.linkId} />;
       break;
   }
-  return (
+  const app = (
     <div className="pg-app">
       {route.kind !== 'home' && (
         <Header title={title} logoUrl={logoUrl} onHome={goHome} onSearch={(q) => navigate({ kind: 'search', q })} initialQuery={initialQuery} />
@@ -77,10 +99,13 @@ function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl }: PortailApp
         {route.kind !== 'home' && (
           <Breadcrumb onHome={goHome} onOpen={open} current={route.kind === 'fiche' && shownKey === routeKey ? route : null} />
         )}
-        {body}
+        {notice.error && <ErrorMessage message={notice.error} />}
+        {notice.warnings.map((w) => <p key={w} className="pg-status pg-warning" role="status">{w}</p>)}
+        <Fragment key={refreshKey}>{body}</Fragment>
       </main>
     </div>
   );
+  return editionState ? <EditionContext.Provider value={editionState}>{app}</EditionContext.Provider> : app;
 }
 
 export function PortailApp(props: PortailAppProps) {

@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { PortailApp } from './PortailApp';
+import type { Edition, EditColumn } from './edition';
+import { stubFetch } from './testUtils';
+
+beforeEach(() => { window.location.hash = ''; sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const objets = [
+  { name: 'PERSONNE', label: 'Personnes', central: true, openable: true, entryPoint: true, count: 10 },
+  { name: 'ADRESSE', label: 'Adresses', central: false, openable: true, entryPoint: false, count: 5 },
+];
+const fiche = {
+  table: 'PERSONNE', tableLabel: 'Personne', id: 'P1', display: 'DUPONT Jean',
+  fields: [
+    { name: 'NOM', label: 'Nom', type: 'STRING', value: 'DUPONT', link: null },
+    { name: 'VILLE', label: 'Ville', type: 'STRING', value: 'Lyon', link: null },
+  ],
+  badge: null,
+};
+const cols: EditColumn[] = [
+  { name: 'NOM', label: 'Nom', detectedLabel: 'Nom', hidden: false, codes: {}, opens: true },
+  { name: 'VILLE', label: 'Ville', detectedLabel: 'Ville', hidden: false, codes: {}, opens: false },
+  { name: 'SECRET', label: 'Secret', detectedLabel: 'Secret', hidden: true, codes: {}, opens: false },
+];
+function fake(over: Partial<Edition> = {}): Edition {
+  return {
+    apply: vi.fn(async () => []),
+    columns: vi.fn(async () => cols),
+    values: vi.fn(async () => [{ value: 'A', count: 3 }, { value: 'B', count: 2 }]),
+    ...over,
+  };
+}
+const routes = { '/objets': objets, '/objets/PERSONNE/P1': fiche, '/objets/PERSONNE/P1/relations': [] };
+
+test('sans edition, aucun contrôle', async () => {
+  stubFetch(routes);
+  render(<PortailApp apiBaseUrl="/api/v1" />);
+  await screen.findByText('Personnes');
+  window.location.hash = '#/o/PERSONNE/P1';
+  await screen.findByRole('heading', { level: 1, name: 'DUPONT Jean' });
+  expect(screen.queryAllByRole('button', { name: /Renommer|Masquer|points d'entrée/ })).toHaveLength(0);
+});
+
+test('épingle d’accueil : tables hors points d’entrée en grisé', async () => {
+  stubFetch(routes);
+  const edition = fake();
+  render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
+  const tile = await screen.findByText('Adresses');
+  expect(tile.closest('button')?.className).toContain('pg-tile-off');
+  fireEvent.click(screen.getByRole('button', { name: /Ajouter aux points d'entrée/ }));
+  expect(edition.apply).toHaveBeenCalledWith({ type: 'entryPoint', table: 'ADRESSE', active: true });
+  fireEvent.click(screen.getByRole('button', { name: /Retirer des points d'entrée/ }));
+  expect(edition.apply).toHaveBeenCalledWith({ type: 'entryPoint', table: 'PERSONNE', active: false });
+});
+
+async function openFiche(edition: Edition) {
+  const f = stubFetch(routes);
+  window.location.hash = '#/o/PERSONNE/P1';
+  render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
+  await screen.findByRole('heading', { level: 1, name: 'DUPONT Jean' });
+  return f;
+}
+
+test('renommer un champ : Entrée valide, Échap annule, vide = null', async () => {
+  const edition = fake();
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Renommer Nom' }));
+  const input = screen.getByRole('textbox', { name: 'Libellé du champ Nom' });
+  fireEvent.change(input, { target: { value: 'Nom de famille' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'columnLabel', table: 'PERSONNE', column: 'NOM', label: 'Nom de famille' }));
+
+  vi.mocked(edition.apply).mockClear();
+  fireEvent.click(await screen.findByRole('button', { name: 'Renommer Nom' }));
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Libellé du champ Nom' }), { key: 'Escape' });
+  expect(edition.apply).not.toHaveBeenCalled();
+  expect(screen.queryByRole('textbox')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Renommer Nom' }));
+  const again = screen.getByRole('textbox', { name: 'Libellé du champ Nom' });
+  fireEvent.change(again, { target: { value: '  ' } });
+  fireEvent.keyDown(again, { key: 'Enter' });
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'columnLabel', table: 'PERSONNE', column: 'NOM', label: null }));
+});
+
+test('masquer / afficher', async () => {
+  const edition = fake();
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Masquer Ville' }));
+  expect(edition.apply).toHaveBeenCalledWith({ type: 'columnHidden', table: 'PERSONNE', column: 'VILLE', hidden: true });
+  await waitFor(() => expect(edition.columns).toHaveBeenCalledTimes(2)); // l'écran est rechargé
+  const show = await screen.findByRole('button', { name: 'Afficher Secret' });
+  expect(show.closest('.pg-field')?.className).toContain('pg-field-off');
+  fireEvent.click(show);
+  expect(edition.apply).toHaveBeenCalledWith({ type: 'columnHidden', table: 'PERSONNE', column: 'SECRET', hidden: false });
+});
+
+test('codes : une ligne par valeur, enregistrement unique', async () => {
+  const edition = fake();
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Codes de Ville' }));
+  const a = await screen.findByRole('textbox', { name: 'Libellé de la valeur A' });
+  fireEvent.change(a, { target: { value: 'Alpha' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Libellé de la valeur B' }), { target: { value: 'Bravo' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'columnCodes', table: 'PERSONNE', column: 'VILLE', codes: { A: 'Alpha', B: 'Bravo' } }));
+  expect(edition.apply).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test('rafraîchit après correction', async () => {
+  const edition = fake();
+  const f = await openFiche(edition);
+  const count = () => f.mock.calls.filter((c) => String(c[0]).endsWith('/objets/PERSONNE/P1')).length;
+  expect(count()).toBe(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Masquer Ville' }));
+  await waitFor(() => expect(count()).toBe(2));
+});
+
+test('erreur de correction affichée, éditeur conservé', async () => {
+  const edition = fake({ apply: vi.fn(async () => { throw new Error('Libellé invalide'); }) });
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Renommer Nom' }));
+  const input = screen.getByRole('textbox', { name: 'Libellé du champ Nom' });
+  fireEvent.change(input, { target: { value: 'X' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect((await screen.findByRole('alert')).textContent).toBe('Libellé invalide');
+  expect(screen.getByRole('textbox', { name: 'Libellé du champ Nom' })).toBeTruthy();
+});
+
+test('colonne d’ouverture : bascule dans openColumns', async () => {
+  stubFetch({
+    ...routes,
+    '/objets/PERSONNE?page=0&size=20': {
+      columns: [{ name: 'NOM', label: 'Nom', type: 'STRING', opens: true }, { name: 'VILLE', label: 'Ville', type: 'STRING', opens: false }],
+      items: [{ id: 'P1', display: 'x', values: [{ value: 'DUPONT', link: null }, { value: 'Lyon', link: null }] }],
+      page: 0, size: 20, total: 1,
+    },
+  });
+  const edition = fake();
+  window.location.hash = '#/t/PERSONNE';
+  render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ouvre la fiche : Ville' }));
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'openColumns', table: 'PERSONNE', columns: ['NOM', 'VILLE'] }));
+});
