@@ -172,7 +172,7 @@ class ShortcutApiTest {
   @Test
   void ancienModeleSansRaccourcis() throws Exception {
     MetaModel old = new MetaModel("test", withShortcut.tables(), withShortcut.links(), "P");
-    var controller = new ObjetsController(old, new RowRepository(jdbc, old), new TablePages(old));
+    var controller = ObjetsControllerTest.controller(old, new RowRepository(jdbc, old));
     var standalone = MockMvcBuilders.standaloneSetup(controller).build();
     String body = standalone.perform(get("/api/v1/objets/P/{id}/relations", id(1)))
         .andExpect(status().isOk())

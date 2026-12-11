@@ -15,10 +15,10 @@ public class RechercheController {
   static final String TOO_SHORT = "Saisissez au moins 2 caractères.";
   private static final int MAX_PER_TYPE = 20;
 
-  private final SearchService service;
+  private final PortailContextSource source;
 
-  public RechercheController(SearchService service) {
-    this.service = service;
+  public RechercheController(PortailContextSource source) {
+    this.source = source;
   }
 
   @GetMapping
@@ -27,6 +27,6 @@ public class RechercheController {
     if (q.trim().length() < 2) {
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", TOO_SHORT));
     }
-    return ResponseEntity.ok(service.search(q, Math.max(1, Math.min(parType, MAX_PER_TYPE))));
+    return ResponseEntity.ok(source.current().search().search(q, Math.max(1, Math.min(parType, MAX_PER_TYPE))));
   }
 }

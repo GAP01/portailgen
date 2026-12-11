@@ -77,6 +77,11 @@ class ObjetsControllerTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
 
+  /** Contrôleur sur un contexte fixe construit pour le test (sans recherche globale). */
+  static ObjetsController controller(MetaModel m, RowRepository repo) {
+    return new ObjetsController(PortailContextSource.fixed(new PortailContext(m, repo, new TablePages(m), null)));
+  }
+
   @Test
   void listsObjects() throws Exception {
     mvc.perform(get("/api/v1/objets"))
@@ -239,7 +244,7 @@ class ObjetsControllerTest {
                 c.name(), c.label(), c.type(), c.nativeType(), c.length(), c.precision(), c.scale(),
                 c.nullable(), true)).toList(), t.primaryKey(), t.displayColumns())).toList();
     MetaModel hidden = new MetaModel(m.source(), tables, m.links(), m.centralTable());
-    var ctl = new ObjetsController(hidden, new RowRepository(jdbc, hidden), new TablePages(hidden));
+    var ctl = controller(hidden, new RowRepository(jdbc, hidden));
     var fiche = ctl.fiche("CONTRAT", RowId.encode(List.of(ctr)));
     assertThat(fiche.fields()).extracting(f -> f.name()).doesNotContain("ASSURE_R_PERSONNE");
     var rel = ctl.relations("CONTRAT", RowId.encode(List.of(ctr))).stream()
@@ -348,7 +353,7 @@ class ObjetsControllerTest {
     var tables = new ArrayList<>(m.tables());
     tables.add(ghost);
     MetaModel withGhost = new MetaModel(m.source(), tables, m.links(), m.centralTable());
-    var ctl = new ObjetsController(withGhost, new RowRepository(jdbc, withGhost), new TablePages(withGhost));
+    var ctl = controller(withGhost, new RowRepository(jdbc, withGhost));
     var objs = ctl.objects();
     assertThat(objs).filteredOn(o -> o.name().equals("GHOST")).singleElement()
         .satisfies(o -> assertThat(o.count()).isNull());
@@ -394,7 +399,7 @@ class ObjetsControllerTest {
         org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyInt(),
         org.mockito.ArgumentMatchers.anyInt())).thenReturn(new Page<>(List.of(), 0, 20, 0));
     MetaModel m = MetaModelJson.read(modelFile);
-    var ctl = new ObjetsController(m, mockRepo, new TablePages(m));
+    var ctl = controller(m, mockRepo);
     String many = String.join(" ", java.util.stream.IntStream.range(0, 5000).mapToObj(i -> "t" + i).toList());
     ctl.list("PERSONNE", 0, 20, many);
     @SuppressWarnings("unchecked")
@@ -419,7 +424,7 @@ class ObjetsControllerTest {
         : new fr.portailgen.core.model.MetaTable(t.name(), "Échéance", t.columns(), t.primaryKey(),
             t.displayColumns(), t.listColumns(), t.searchColumns(), t.badge())).toList();
     MetaModel relabeled = new MetaModel(m.source(), tables, m.links(), m.centralTable());
-    var ctl = new ObjetsController(relabeled, new RowRepository(jdbc, relabeled), new TablePages(relabeled));
+    var ctl = controller(relabeled, new RowRepository(jdbc, relabeled));
     List<String> labels = ctl.objects().stream().map(o -> o.label()).toList();
     assertThat(labels.indexOf("Échéance")).isLessThan(labels.indexOf("Versement"));
     assertThat(labels.get(0)).isEqualTo("Personne");

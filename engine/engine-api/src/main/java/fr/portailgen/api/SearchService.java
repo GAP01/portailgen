@@ -44,6 +44,8 @@ public class SearchService implements AutoCloseable {
   private final TablePages pages;
   private final Duration perTableTimeout;
   private final ExecutorService executor;
+  /** Vrai si l'exécuteur a été créé par ce service (et doit donc être arrêté par lui). */
+  private final boolean ownsExecutor;
 
   public SearchService(MetaModel model, RowRepository repo, TablePages pages, Duration perTableTimeout) {
     this(model, repo, pages, perTableTimeout, DEFAULT_THREADS);
@@ -52,21 +54,40 @@ public class SearchService implements AutoCloseable {
   /** threads : requêtes de recherche simultanées au plus (borné à 1..16) ; à garder sous la taille du pool JDBC. */
   public SearchService(MetaModel model, RowRepository repo, TablePages pages, Duration perTableTimeout,
       int threads) {
+    this(model, repo, pages, perTableTimeout, newExecutor(threads), true);
+  }
+
+  /** Exécuteur partagé entre contextes : ce service ne l'arrête jamais (son propriétaire le fait à l'arrêt). */
+  public SearchService(MetaModel model, RowRepository repo, TablePages pages, Duration perTableTimeout,
+      ExecutorService shared) {
+    this(model, repo, pages, perTableTimeout, shared, false);
+  }
+
+  private SearchService(MetaModel model, RowRepository repo, TablePages pages, Duration perTableTimeout,
+      ExecutorService executor, boolean ownsExecutor) {
     this.model = model;
     this.repo = repo;
     this.pages = pages;
     this.perTableTimeout = perTableTimeout;
-    this.executor = Executors.newFixedThreadPool(Math.max(1, Math.min(threads, MAX_THREADS)), r -> {
+    this.executor = executor;
+    this.ownsExecutor = ownsExecutor;
+  }
+
+  /** Pool de fils de recherche (démons) : threads borné à 1..16. */
+  static ExecutorService newExecutor(int threads) {
+    return Executors.newFixedThreadPool(Math.max(1, Math.min(threads, MAX_THREADS)), r -> {
       Thread t = new Thread(r, "portail-recherche");
       t.setDaemon(true);
       return t;
     });
   }
 
-  /** Arrêt de l'exécuteur à la fermeture du contexte (Spring déduit la méthode close des beans AutoCloseable). */
+  /** Arrête l'exécuteur s'il appartient à ce service ; un exécuteur partagé n'est pas touché. */
   @Override
   public void close() {
-    executor.shutdownNow();
+    if (ownsExecutor) {
+      executor.shutdownNow();
+    }
   }
 
   private record Hit(MetaTable table, Page<Map<String, Object>> page, boolean incomplete) {

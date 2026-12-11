@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,8 +97,13 @@ class RechercheControllerTest {
 
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate jdbc;
-  @Autowired RowRepository repo;
-  @Autowired TablePages pages;
+  @Autowired PortailContextSource source;
+  TablePages pages;
+
+  @BeforeEach
+  void contextPages() {
+    pages = source.current().pages();
+  }
 
   @Test
   void groupsByTypeCentralFirst() throws Exception {
@@ -194,7 +200,9 @@ class RechercheControllerTest {
       return new Page<>(List.of(), 0, 5, 0);
     });
     try (SearchService svc = new SearchService(model, slow, pages, Duration.ofMillis(50))) {
-      MockMvc local = MockMvcBuilders.standaloneSetup(new RechercheController(svc)).build();
+      var ctx = new PortailContext(model, slow, pages, svc);
+      MockMvc local = MockMvcBuilders.standaloneSetup(new RechercheController(PortailContextSource.fixed(ctx)))
+          .build();
       long t0 = System.nanoTime();
       local.perform(get("/api/v1/recherche").param("q", "dupont"))
           .andExpect(status().isOk())
