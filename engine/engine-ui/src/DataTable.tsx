@@ -1,11 +1,11 @@
 import type { Cell, ColumnInfo, RowSummary } from './api';
-import { EMPTY, formatValue } from './format';
+import { EMPTY, formatCell } from './format';
 import { Highlight } from './Highlight';
 
 export interface DataTableProps {
   columns: ColumnInfo[];
   rows: RowSummary[];
-  /** Table des lignes (cible de `onOpen` pour la première cellule). */
+  /** Table des lignes (cible de `onOpen` pour les colonnes `opens`). */
   table: string;
   openable: boolean;
   onOpen: (table: string, id: string) => void;
@@ -16,10 +16,12 @@ export interface DataTableProps {
 const numClass = (c: ColumnInfo) => (c.type === 'DECIMAL' ? 'pg-num' : undefined);
 
 export function DataTable({ columns, rows, table, openable, onOpen, highlight }: DataTableProps) {
-  const cellContent = (row: RowSummary, cell: Cell | undefined, col: ColumnInfo, first: boolean) => {
-    const text = formatValue({ type: col.type, value: cell?.value ?? null });
-    const content = text === EMPTY || !highlight ? text : <Highlight text={text} terms={highlight} />;
-    if (first && openable && row.id !== null) {
+  const cellContent = (row: RowSummary, cell: Cell | undefined, col: ColumnInfo) => {
+    const text = formatCell(col.type, cell?.value ?? null, cell?.text);
+    const shown = text === EMPTY || !highlight ? text : <Highlight text={text} terms={highlight} />;
+    const raw = cell?.text && cell.value !== null && cell.value !== undefined ? String(cell.value) : undefined;
+    const content = raw ? <span title={raw}>{shown}</span> : shown;
+    if (col.opens && openable && row.id !== null) {
       const id = row.id;
       return <button type="button" className="pg-link" onClick={() => onOpen(table, id)}>{content}</button>;
     }
@@ -38,7 +40,7 @@ export function DataTable({ columns, rows, table, openable, onOpen, highlight }:
         <tbody>
           {rows.map((row, i) => (
             <tr key={row.id ?? `row-${i}`}>
-              {columns.map((c, j) => <td key={c.name} className={numClass(c)}>{cellContent(row, row.values[j], c, j === 0)}</td>)}
+              {columns.map((c, j) => <td key={c.name} className={numClass(c)}>{cellContent(row, row.values[j], c)}</td>)}
             </tr>
           ))}
         </tbody>

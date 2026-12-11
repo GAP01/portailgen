@@ -36,6 +36,11 @@ export function formatValue(f: Pick<FieldData, 'type' | 'value'>): string {
   }
 }
 
+/** Libellé de code s'il existe (la valeur brute est alors exposée en infobulle), sinon formatage du type. */
+export function formatCell(type: FieldData['type'], value: FieldData['value'], text?: string | null): string {
+  return text ? text : formatValue({ type, value });
+}
+
 export function formatBadge(b: BadgeValue): string {
   return b.text.replace('{value}', formatValue({ type: b.type, value: b.value }));
 }

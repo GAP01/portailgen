@@ -10,13 +10,13 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const api = createApi('/api/v1');
 
 const objets = [
-  { name: 'CONTRAT', label: 'Contrats', central: false, openable: true, count: 25000 },
-  { name: 'PERSONNE', label: 'Personnes', central: true, openable: true, count: 10000 },
-  { name: 'HISTO', label: 'Historique brut', central: false, openable: false, count: null },
+  { name: 'CONTRAT', label: 'Contrats', central: false, openable: true, entryPoint: true, count: 25000 },
+  { name: 'PERSONNE', label: 'Personnes', central: true, openable: true, entryPoint: true, count: 10000 },
+  { name: 'HISTO', label: 'Historique brut', central: false, openable: false, entryPoint: true, count: null },
 ];
 
-test('Home : tuiles avec comptes, central en premier, clic → liste', async () => {
-  stubFetch({ '/objets': objets });
+test('Home : tuiles avec comptes, ordre de l\'API conservé, clic → liste', async () => {
+  stubFetch({ '/objets': [objets[1], objets[0], objets[2]] });
   render(<Home api={api} title="Portail historique" />);
   expect(screen.getByRole('heading', { level: 1, name: 'Portail historique' })).toBeTruthy();
   const tiles = await screen.findAllByRole('button', { name: /Personnes|Contrats|Historique/ });
@@ -48,4 +48,11 @@ test('Home : erreur API affichée', async () => {
   stubFetch({});
   render(<Home api={api} title="P" />);
   expect(await screen.findByRole('alert')).toBeTruthy();
+});
+
+test('Home : n\'affiche que les points d\'entrée, dans l\'ordre reçu', async () => {
+  stubFetch({ '/objets': [objets[0], { ...objets[1], entryPoint: false }, objets[2]] });
+  render(<Home api={api} title="P" />);
+  const tiles = await screen.findAllByRole('button', { name: /Personnes|Contrats|Historique/ });
+  expect(tiles.map((t) => t.querySelector('b')?.textContent)).toEqual(['Contrats', 'Historique brut']);
 });

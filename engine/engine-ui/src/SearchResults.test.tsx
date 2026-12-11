@@ -8,7 +8,7 @@ beforeEach(() => { window.location.hash = '#/recherche?q=x'; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const api = createApi('/api/v1');
 
-const col = [{ name: 'NOM', label: 'Nom', type: 'STRING' }];
+const col = [{ name: 'NOM', label: 'Nom', type: 'STRING', opens: true }];
 const row = (id: string, v: string) => ({ id, display: v, values: [{ value: v, link: null }] });
 const group = (over: object = {}) => ({
   table: 'PERSONNE', label: 'Personnes', total: 12, incomplete: false, columns: col,

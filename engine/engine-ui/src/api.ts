@@ -4,12 +4,25 @@ export interface ObjetInfo {
   name: string;
   label: string;
   central: boolean;
+  /** Point d'entrée de l'accueil (l'API fournit déjà l'ordre d'affichage). */
+  entryPoint: boolean;
   openable: boolean;
   /** null : comptage indisponible. */
   count: number | null;
 }
-export interface ColumnInfo { name: string; label: string; type: FieldType }
-export interface Cell { value: string | number | boolean | null; link: { table: string; id: string } | null }
+export interface ColumnInfo {
+  name: string;
+  label: string;
+  type: FieldType;
+  /** true : la cellule de cette colonne ouvre la ligne. */
+  opens: boolean;
+}
+export interface Cell {
+  value: string | number | boolean | null;
+  /** Libellé métier d'un code ; la valeur brute reste dans `value`. */
+  text?: string | null;
+  link: { table: string; id: string } | null;
+}
 export interface RowSummary { id: string | null; display: string; values: Cell[] }
 export interface TablePage { columns: ColumnInfo[]; items: RowSummary[]; page: number; size: number; total: number }
 export interface BadgeValue { text: string; value: string | number | boolean | null; type: FieldType }
@@ -18,6 +31,8 @@ export interface FieldData {
   label: string;
   type: FieldType;
   value: string | number | boolean | null;
+  /** Libellé métier d'un code ; la valeur brute reste dans `value`. */
+  text?: string | null;
   /** label : libellé d'affichage de la ligne cible, null si elle est absente. */
   link: { table: string; id: string; label?: string | null } | null;
 }

@@ -10,7 +10,7 @@ const LV = 'PERSONNE(ID)>VERSEMENT(PERSONNE_ID)';
 const fiche = { table: 'PERSONNE', tableLabel: 'Personne', id: 'P1', display: 'DUPONT Jean', fields: [], badge: null };
 const rels = [{ linkId: LV, direction: 'CHILDREN', table: 'VERSEMENT', label: 'Versements', kind: 'COMPOSITION', count: 37, id: null }];
 const pageOf = (page: number) => ({
-  columns: [{ name: 'N', label: 'Numéro', type: 'STRING' }],
+  columns: [{ name: 'N', label: 'Numéro', type: 'STRING', opens: true }],
   items: [{ id: `V${page}`, display: `Versement p${page}`, values: [{ value: `Versement p${page}`, link: null }] }],
   page, size: 20, total: 37,
 });
@@ -57,7 +57,7 @@ test('RelatedView : la page revient à 0 quand le lien change', async () => {
 test('vueCompleteDUnRaccourci', async () => {
   const LS = 'PERSONNE(ID)>CLADRROL(ADO_R_PER_PROP,ADO_R_STI)';
   const sp = (p: number) => ({
-    columns: [{ name: 'via:ROLE', label: 'Rôle', type: 'STRING' }],
+    columns: [{ name: 'via:ROLE', label: 'Rôle', type: 'STRING', opens: true }],
     items: [{ id: `S${p}`, display: `Souscription p${p}`, values: [{ value: `Souscription p${p}`, link: null }] }],
     page: p, size: 20, total: 37,
   });

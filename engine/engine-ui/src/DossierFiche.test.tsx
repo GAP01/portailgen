@@ -25,7 +25,7 @@ const rel = (linkId: string, table: string, label: string, kind: string, count: 
   ({ linkId, direction, table, label, kind, count, id });
 const childUrl = (linkId: string) => `/objets/PERSONNE/P1/relations/${encodeURIComponent(linkId)}?page=0&size=5`;
 const childPage = (n: number, total: number) => ({
-  columns: [{ name: 'N', label: 'Numéro', type: 'STRING' }],
+  columns: [{ name: 'N', label: 'Numéro', type: 'STRING', opens: true }],
   items: Array.from({ length: n }, (_, i) => ({ id: `X${i}`, display: `Ligne ${i}`, values: [{ value: `Ligne ${i}`, link: null }] })),
   page: 0, size: 5, total,
 });
@@ -158,7 +158,7 @@ test('afficheLesRaccourcisEnTete', async () => {
     ],
     [childUrl(LD)]: childPage(2, 2),
     [childUrl(LS)]: {
-      columns: [{ name: 'via:ROLE', label: 'Rôle', type: 'STRING' }],
+      columns: [{ name: 'via:ROLE', label: 'Rôle', type: 'STRING', opens: true }],
       items: [{ id: 'S1', display: 'Souscription 1', values: [{ value: 'Souscription 1', link: null }] }],
       page: 0, size: 5, total: 12,
     },
@@ -172,4 +172,12 @@ test('afficheLesRaccourcisEnTete', async () => {
   expect(onOpen).toHaveBeenCalledWith('CESTI', 'S1');
   expect(within(sec).getByRole('link', { name: 'Voir les 12' }).getAttribute('href'))
     .toBe(toHash({ kind: 'related', table: 'PERSONNE', id: 'P1', linkId: LS }));
+});
+
+test('DossierFiche : affiche le libellé de code, valeur brute en infobulle', async () => {
+  const f: FicheData = { ...fiche, fields: [{ name: 'FAM', label: 'Famille', type: 'STRING', value: 'FV1', text: 'Famille vie', link: null }], badge: null };
+  stubFetch({ '/objets/PERSONNE/P1': f, '/objets/PERSONNE/P1/relations': [] });
+  render(<DossierFiche api={api} table="PERSONNE" id="P1" onOpen={() => {}} />);
+  expect((await screen.findByText('Famille vie')).getAttribute('title')).toBe('FV1');
+  expect(screen.queryByText('FV1')).toBeNull();
 });

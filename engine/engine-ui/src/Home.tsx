@@ -19,7 +19,7 @@ export function Home({ api, title }: HomeProps) {
   useEffect(() => {
     let cancelled = false;
     apiRef.current.objets().then(
-      (o) => { if (!cancelled) setObjets([...o].sort((a, b) => Number(b.central) - Number(a.central))); },
+      (o) => { if (!cancelled) setObjets(o.filter((x) => x.entryPoint)); },
       (e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { cancelled = true; };

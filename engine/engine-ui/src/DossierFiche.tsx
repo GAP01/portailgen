@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Api, FicheData, RelationInfo, TablePage } from './api';
 import { DataTable } from './DataTable';
-import { EMPTY, formatBadge, formatValue } from './format';
+import { EMPTY, formatBadge, formatCell } from './format';
 import { toHash } from './router';
 import { ErrorMessage, Loading, NotFound } from './Status';
 import { useDossierData } from './useDossierData';
@@ -83,7 +83,8 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
         </div>
         <dl className="pg-fields">
           {fiche.fields.map((f) => {
-            const text = formatValue(f);
+            const text = formatCell(f.type, f.value, f.text);
+            const raw = f.text && f.value !== null && f.value !== undefined ? String(f.value) : undefined;
             const link = f.link;
             return (
               <div key={f.name} className="pg-field">
@@ -91,7 +92,7 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
                 <dd>
                   {link && text !== EMPTY
                     ? <button type="button" className="pg-link" onClick={() => onOpen(link.table, link.id)}>{link.label ?? text}</button>
-                    : text}
+                    : <span title={raw}>{text}</span>}
                 </dd>
               </div>
             );

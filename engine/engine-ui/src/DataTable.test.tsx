@@ -6,9 +6,9 @@ import type { ColumnInfo, RowSummary } from './api';
 afterEach(cleanup);
 
 const columns: ColumnInfo[] = [
-  { name: 'NOM', label: 'Nom', type: 'STRING' },
-  { name: 'NAISS', label: 'Naissance', type: 'DATE' },
-  { name: 'ADR', label: 'Adresse', type: 'STRING' },
+  { name: 'NOM', label: 'Nom', type: 'STRING', opens: true },
+  { name: 'NAISS', label: 'Naissance', type: 'DATE', opens: false },
+  { name: 'ADR', label: 'Adresse', type: 'STRING', opens: false },
 ];
 const rows: RowSummary[] = [
   { id: 'i1', display: 'DUPONT', values: [{ value: 'DUPONT', link: null }, { value: '1938-02-04', link: null }, { value: 'Rue 1', link: { table: 'ADRESSE', id: 'a1' } }] },
@@ -56,11 +56,31 @@ test('DataTable : première cellule vide mais ligne ouvrable → bouton « — �
 });
 
 test('DataTable : montants (décimaux) alignés à droite, entiers à gauche', () => {
-  const cols: ColumnInfo[] = [{ name: 'NOM', label: 'Nom', type: 'STRING' }, { name: 'MT', label: 'Montant', type: 'DECIMAL' }, { name: 'RG', label: 'Rang', type: 'INTEGER' }];
+  const cols: ColumnInfo[] = [{ name: 'NOM', label: 'Nom', type: 'STRING', opens: false }, { name: 'MT', label: 'Montant', type: 'DECIMAL', opens: false }, { name: 'RG', label: 'Rang', type: 'INTEGER', opens: false }];
   const r: RowSummary[] = [{ id: 'i1', display: 'A', values: [{ value: 'A', link: null }, { value: 12.5, link: null }, { value: 3, link: null }] }];
   render(<DataTable columns={cols} rows={r} table="T" openable={false} onOpen={() => {}} />);
   expect(screen.getByRole('columnheader', { name: 'Montant' }).className).toBe('pg-num');
   expect(screen.getByRole('columnheader', { name: 'Nom' }).className).toBe('');
   expect(screen.getByRole('columnheader', { name: 'Rang' }).className).toBe('');
   expect(screen.getByText('12,50').closest('td')?.className).toBe('pg-num');
+});
+
+test('DataTable : ouvre depuis les colonnes opens', () => {
+  const onOpen = vi.fn();
+  const cols: ColumnInfo[] = [{ name: 'ID', label: 'Id', type: 'INTEGER', opens: false }, { name: 'NOM', label: 'Nom', type: 'STRING', opens: true }];
+  const r: RowSummary[] = [{ id: 'i1', display: 'DUPONT', values: [{ value: 7, link: null }, { value: 'DUPONT', link: null }] }];
+  render(<DataTable columns={cols} rows={r} table="PERSONNE" openable onOpen={onOpen} />);
+  expect(screen.queryByRole('button', { name: '7' })).toBeNull();
+  const btn = screen.getByRole('button', { name: 'DUPONT' });
+  expect(btn.className).toBe('pg-link');
+  fireEvent.click(btn);
+  expect(onOpen).toHaveBeenCalledWith('PERSONNE', 'i1');
+});
+
+test('DataTable : affiche le libellé de code, valeur brute en infobulle', () => {
+  const cols: ColumnInfo[] = [{ name: 'FAM', label: 'Famille', type: 'STRING', opens: false }];
+  const r: RowSummary[] = [{ id: 'i1', display: 'x', values: [{ value: 'FV1', text: 'Famille vie', link: null }] }];
+  render(<DataTable columns={cols} rows={r} table="T" openable onOpen={() => {}} />);
+  expect(screen.getByText('Famille vie').getAttribute('title')).toBe('FV1');
+  expect(screen.queryByText('FV1')).toBeNull();
 });

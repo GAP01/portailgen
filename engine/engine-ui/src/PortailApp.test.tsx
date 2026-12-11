@@ -9,7 +9,7 @@ const fiche = (table: string, tableLabel: string, id: string, display: string, f
 const link = (name: string, label: string, table: string, id: string, value: string) =>
   ({ name, label, type: 'STRING', value, link: { table, id } });
 const page = (items: { id: string; display: string }[]) => ({
-  columns: [{ name: 'NOM', label: 'Nom', type: 'STRING' }],
+  columns: [{ name: 'NOM', label: 'Nom', type: 'STRING', opens: true }],
   items: items.map((i) => ({ ...i, values: [{ value: i.display, link: null }] })),
   page: 0, size: 20, total: items.length,
 });
@@ -17,8 +17,8 @@ const page = (items: { id: string; display: string }[]) => ({
 function routes() {
   return {
     '/objets': [
-      { name: 'CONTRAT', label: 'Contrats', central: false, openable: true, count: 5 },
-      { name: 'PERSONNE', label: 'Personnes', central: true, openable: true, count: 2 },
+      { name: 'CONTRAT', label: 'Contrats', central: false, openable: true, entryPoint: true, count: 5 },
+      { name: 'PERSONNE', label: 'Personnes', central: true, openable: true, entryPoint: true, count: 2 },
     ],
     '/objets/PERSONNE?page=0&size=20': page([{ id: '1', display: 'Personne A' }, { id: '2', display: 'Personne B' }]),
     '/objets/PERSONNE/1': fiche('PERSONNE', 'Personne', '1', 'Personne A'),
@@ -60,7 +60,7 @@ test('en-tête absent à l’accueil, présent ailleurs ; titre personnalisé', 
 test('la recherche de l’en-tête mène aux résultats', async () => {
   stubFetch({
     ...routes(),
-    '/recherche?q=dupont': { q: 'dupont', direct: null, groups: [{ table: 'PERSONNE', label: 'Personnes', total: 1, incomplete: false, columns: [{ name: 'NOM', label: 'Nom', type: 'STRING' }], items: [{ id: '1', display: 'Dupont', values: [{ value: 'Dupont', link: null }] }] }] },
+    '/recherche?q=dupont': { q: 'dupont', direct: null, groups: [{ table: 'PERSONNE', label: 'Personnes', total: 1, incomplete: false, columns: [{ name: 'NOM', label: 'Nom', type: 'STRING', opens: true }], items: [{ id: '1', display: 'Dupont', values: [{ value: 'Dupont', link: null }] }] }] },
   });
   render(<PortailApp apiBaseUrl="/api/v1" />);
   await screen.findByRole('button', { name: 'Personne A' });

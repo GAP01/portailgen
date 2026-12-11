@@ -7,7 +7,7 @@ import { stubFetch } from './testUtils';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const api = createApi('/api/v1');
 
-const col = [{ name: 'NOM', label: 'Nom', type: 'STRING' }];
+const col = [{ name: 'NOM', label: 'Nom', type: 'STRING', opens: true }];
 const row = (id: string | null, v: string) => ({ id, display: v, values: [{ value: v, link: null }] });
 const objets = (openable = true) => [{ name: 'PERSONNE', label: 'Personnes', central: true, openable, count: 25 }];
 
