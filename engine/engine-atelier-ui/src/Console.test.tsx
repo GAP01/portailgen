@@ -1,0 +1,51 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Console } from './Console';
+import { fakeApi } from './testApi';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe('Console', () => {
+  it('analyse affiche le bilan', async () => {
+    const analyse = vi.fn().mockResolvedValue({ tables: 15, columns: 212, links: 18, centralTable: 'PEPERSON', warnings: ['a', 'b', 'c'] });
+    render(<Console api={fakeApi({ analyse })} />);
+    fireEvent.change(screen.getByLabelText('Chemin du fichier'), { target: { value: 'x.json' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyser' }));
+    expect(await screen.findByText(/15 tables/)).toBeTruthy();
+    expect(analyse).toHaveBeenCalledWith({ type: 'ddl', path: 'x.json' }, undefined);
+  });
+
+  it('seed refusé propose l\'écrasement', async () => {
+    const seed = vi.fn()
+      .mockResolvedValueOnce({ state: 'REFUSED', message: 'Base non créée par un seed', warnings: [] })
+      .mockResolvedValueOnce({ state: 'DONE', message: 'Base remplie', warnings: [] });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<Console api={fakeApi({ seed })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Générer les données' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Écraser quand même' }));
+    await waitFor(() => expect(seed).toHaveBeenCalledTimes(2));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(seed).toHaveBeenLastCalledWith({ rows: 10000, force: true });
+    expect(await screen.findByText('Base remplie')).toBeTruthy();
+  });
+
+  it('écraser est annulé si la confirmation est refusée', async () => {
+    const seed = vi.fn().mockResolvedValue({ state: 'REFUSED', message: 'Refusé', warnings: [] });
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<Console api={fakeApi({ seed })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Générer les données' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Écraser quand même' }));
+    expect(seed).toHaveBeenCalledTimes(1);
+  });
+
+  it('vide le mot de passe après l\'analyse', async () => {
+    const analyse = vi.fn().mockResolvedValue({ tables: 1, columns: 1, links: 0, centralTable: null, warnings: [] });
+    render(<Console api={fakeApi({ analyse })} />);
+    fireEvent.click(screen.getByLabelText('Base PostgreSQL'));
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyser' }));
+    await screen.findByText(/1 tables/);
+    expect(analyse.mock.calls[0][1]).toBe('secret');
+    expect((screen.getByLabelText('Mot de passe') as HTMLInputElement).value).toBe('');
+  });
+});
