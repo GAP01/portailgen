@@ -145,3 +145,74 @@ test('colonne d’ouverture : bascule dans openColumns', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Ouvre la fiche : Ville' }));
   await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'openColumns', table: 'PERSONNE', columns: ['NOM', 'VILLE'] }));
 });
+
+test('dialogue des codes : focus à l’ouverture, Échap ferme et rend le focus au déclencheur', async () => {
+  await openFiche(fake());
+  const trigger = screen.getByRole('button', { name: 'Codes de Ville' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog');
+  expect(document.activeElement).toBe(dialog);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+});
+
+test('codes : existants conservés, libellé vidé retiré', async () => {
+  const withCodes = cols.map((c) => c.name === 'VILLE' ? { ...c, codes: { A: 'Alpha', B: 'Bravo' } } : c);
+  const edition = fake({ columns: vi.fn(async () => withCodes) });
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Codes de Ville' }));
+  const b = await screen.findByRole('textbox', { name: 'Libellé de la valeur B' });
+  await waitFor(() => expect((screen.getByRole('textbox', { name: 'Libellé de la valeur A' }) as HTMLInputElement).value).toBe('Alpha'));
+  fireEvent.change(b, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'columnCodes', table: 'PERSONNE', column: 'VILLE', codes: { A: 'Alpha' } }));
+});
+
+test('codes : erreur d’enregistrement affichée dans le dialogue, qui reste ouvert', async () => {
+  const edition = fake({ apply: vi.fn(async () => { throw new Error('Code refusé'); }) });
+  await openFiche(edition);
+  fireEvent.click(screen.getByRole('button', { name: 'Codes de Ville' }));
+  await screen.findByRole('textbox', { name: 'Libellé de la valeur A' });
+  fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+  const dialog = screen.getByRole('dialog');
+  await waitFor(() => expect(dialog.textContent).toContain('Code refusé'));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+const twoOpening: EditColumn[] = [
+  { name: 'NOM', label: 'Nom', detectedLabel: 'Nom', hidden: false, codes: {}, opens: true },
+  { name: 'PRENOM', label: 'Prénom', detectedLabel: 'Prénom', hidden: false, codes: {}, opens: true },
+  { name: 'VILLE', label: 'Ville', detectedLabel: 'Ville', hidden: false, codes: {}, opens: false },
+];
+function tableRoutes(opening: string[]) {
+  stubFetch({
+    ...routes,
+    '/objets/PERSONNE?page=0&size=20': {
+      columns: twoOpening.map((c) => ({ name: c.name, label: c.label, type: 'STRING', opens: opening.includes(c.name) })),
+      items: [{ id: 'P1', display: 'x', values: [{ value: 'a', link: null }, { value: 'b', link: null }, { value: 'c', link: null }] }],
+      page: 0, size: 20, total: 1,
+    },
+  });
+  window.location.hash = '#/t/PERSONNE';
+}
+
+test('colonnes d’ouverture : retrait en conservant l’ordre, ajout en fin', async () => {
+  tableRoutes(['NOM', 'PRENOM']);
+  const edition = fake({ columns: vi.fn(async () => twoOpening) });
+  render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ouvre la fiche : Nom' }));
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'openColumns', table: 'PERSONNE', columns: ['PRENOM'] }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ouvre la fiche : Ville' }));
+  await waitFor(() => expect(edition.apply).toHaveBeenCalledWith({ type: 'openColumns', table: 'PERSONNE', columns: ['NOM', 'PRENOM', 'VILLE'] }));
+});
+
+test('dernière colonne d’ouverture : bascule désactivée', async () => {
+  tableRoutes(['NOM']);
+  const edition = fake();
+  render(<PortailApp apiBaseUrl="/api/v1" edition={edition} />);
+  const btn = await screen.findByRole('button', { name: 'Ouvre la fiche : Nom' }) as HTMLButtonElement;
+  expect(btn.disabled).toBe(true);
+  expect(btn.title).toBe('Au moins une colonne doit ouvrir la fiche');
+});

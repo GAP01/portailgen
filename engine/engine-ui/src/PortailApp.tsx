@@ -7,7 +7,7 @@ import { Header } from './Header';
 import { Home } from './Home';
 import { ErrorMessage } from './Status';
 import { RelatedView } from './RelatedView';
-import { navigate, useRoute } from './router';
+import { navigate, toHash, useRoute } from './router';
 import { SearchResults } from './SearchResults';
 import { TableView } from './TableView';
 import { TrailProvider, useTrail } from './TrailContext';
@@ -55,19 +55,23 @@ function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl, edition }: P
   const [notice, setNotice] = useState<{ error?: string; warnings: string[] }>({ warnings: [] });
   const editionState = useMemo<EditionState | null>(() => edition ? {
     edition,
-    correct: async (c: Correction) => {
+    correct: async (c: Correction, onError?: (message: string) => void) => {
       try {
         const warnings = await edition.apply(c);
         setNotice({ warnings });
         setRefreshKey((k) => k + 1);
         return true;
       } catch (e) {
-        setNotice({ error: e instanceof Error ? e.message : String(e), warnings: [] });
+        const message = e instanceof Error ? e.message : String(e);
+        if (onError) onError(message); else setNotice({ error: message, warnings: [] });
         return false;
       }
     },
     fail: (e: unknown) => setNotice({ error: e instanceof Error ? e.message : String(e), warnings: [] }),
   } : null, [edition]);
+
+  const hash = toHash(route);
+  useEffect(() => { setNotice({ warnings: [] }); }, [hash]);
 
   const goHome = useCallback(() => { clear(); navigate({ kind: 'home' }); }, [clear]);
   const initialQuery = route.kind === 'search' ? route.q : route.kind === 'table' ? route.q : undefined;
@@ -100,7 +104,7 @@ function Shell({ apiBaseUrl, title = 'Portail historique', logoUrl, edition }: P
           <Breadcrumb onHome={goHome} onOpen={open} current={route.kind === 'fiche' && shownKey === routeKey ? route : null} />
         )}
         {notice.error && <ErrorMessage message={notice.error} />}
-        {notice.warnings.map((w) => <p key={w} className="pg-status pg-warning" role="status">{w}</p>)}
+        {notice.warnings.map((w, i) => <p key={i} className="pg-status pg-warning" role="status">{w}</p>)}
         <Fragment key={refreshKey}>{body}</Fragment>
       </main>
     </div>

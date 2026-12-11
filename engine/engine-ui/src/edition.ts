@@ -27,8 +27,8 @@ export interface Edition {
 
 export interface EditionState {
   edition: Edition;
-  /** Applique, signale l'erreur à l'utilisateur et rafraîchit l'écran ; true si la correction est enregistrée. */
-  correct(c: Correction): Promise<boolean>;
+  /** Applique, signale l'erreur (à `onError` si fourni, sinon en tête de page) et rafraîchit l'écran ; true si la correction est enregistrée. */
+  correct(c: Correction, onError?: (message: string) => void): Promise<boolean>;
   /** Affiche une erreur survenue hors d'une correction (lecture des colonnes…). */
   fail(e: unknown): void;
 }

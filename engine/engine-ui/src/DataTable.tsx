@@ -16,15 +16,19 @@ export interface DataTableProps {
 /** Montants (décimaux) alignés à droite ; les entiers (identifiants, rangs) restent à gauche. */
 const numClass = (c: ColumnInfo) => (c.type === 'DECIMAL' ? 'pg-num' : undefined);
 
+const LAST_OPENING = 'Au moins une colonne doit ouvrir la fiche';
+
 export function DataTable({ columns, rows, table, openable, onOpen, highlight }: DataTableProps) {
   const ed = useEdition();
+  const openingCount = columns.filter((c) => c.opens).length;
   const toggleOpens = async (col: ColumnInfo) => {
     if (!ed) return;
     try {
       const all = await ed.edition.columns(table);
-      const current = new Set(all.filter((c) => c.opens).map((c) => c.name));
-      if (current.has(col.name)) current.delete(col.name); else current.add(col.name);
-      await ed.correct({ type: 'openColumns', table, columns: all.map((c) => c.name).filter((n) => current.has(n)) });
+      const current = all.filter((c) => c.opens).map((c) => c.name);
+      const next = current.includes(col.name) ? current.filter((n) => n !== col.name) : [...current, col.name];
+      if (next.length === 0) { ed.fail(new Error(LAST_OPENING)); return; }
+      await ed.correct({ type: 'openColumns', table, columns: next });
     } catch (e) {
       ed.fail(e);
     }
@@ -55,7 +59,9 @@ export function DataTable({ columns, rows, table, openable, onOpen, highlight }:
                 {ed && openable && (
                   <button
                     type="button" className={c.opens ? 'pg-tool pg-tool-on' : 'pg-tool'} aria-pressed={c.opens}
-                    aria-label={`Ouvre la fiche : ${c.label}`} title="Cette colonne ouvre la fiche"
+                    aria-label={`Ouvre la fiche : ${c.label}`}
+                    title={c.opens && openingCount <= 1 ? LAST_OPENING : 'Cette colonne ouvre la fiche'}
+                    disabled={c.opens && openingCount <= 1}
                     onClick={() => void toggleOpens(c)}
                   >↗</button>
                 )}

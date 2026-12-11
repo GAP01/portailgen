@@ -69,6 +69,7 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
   const data = useDossierData(api, table, id, onLoaded);
   const ed = useEdition();
   const edition = ed?.edition;
+  const fail = ed?.fail;
   const [editCols, setEditCols] = useState<EditColumn[]>([]);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [codesFor, setCodesFor] = useState<{ name: string; label: string } | null>(null);
@@ -77,10 +78,10 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
     if (!edition) return;
     edition.columns(table).then(
       (c) => { if (!cancelled) setEditCols(c); },
-      () => { /* les champs masqués ne sont simplement pas listés */ },
+      (e: unknown) => { if (!cancelled) fail?.(e); },
     );
     return () => { cancelled = true; };
-  }, [edition, table]);
+  }, [edition, table, fail]);
   if (data.status === 'loading') return <Loading />;
   if (data.status === 'notFound') return <NotFound />;
   if (data.status === 'error') return <ErrorMessage message={data.message} />;
@@ -152,7 +153,7 @@ export function DossierFiche({ api, table, id, onOpen, onLoaded }: DossierFicheP
       {ed && codesFor && (
         <CodesDialog
           edition={ed.edition} table={table} column={codesFor.name} label={codesFor.label}
-          onSave={(codes) => ed.correct({ type: 'columnCodes', table, column: codesFor.name, codes })}
+          onSave={(codes, onError) => ed.correct({ type: 'columnCodes', table, column: codesFor.name, codes }, onError)}
           onClose={() => setCodesFor(null)}
         />
       )}
