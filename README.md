@@ -64,6 +64,8 @@ engine/                     le moteur, réutilisable
 ├── engine-core             lecture DDL, détection des liens, métamodèle, données de démo
 ├── engine-api              API REST /api/v1 (Spring Boot, lecture seule)
 ├── engine-cli              portail-cli.jar : commandes `analyse`, `seed` et `index-script`
+├── engine-atelier          atelier d'intégration (API :8090, lot 4)
+├── engine-atelier-ui       console de l'atelier
 └── engine-ui               composants React et thème CSS (@portailgen/engine-ui)
 
 clients/demo/               un projet client : uniquement de la configuration (DDL Oracle)
@@ -128,6 +130,24 @@ npm run dev -w clients/sioucs/frontend                             # http://loca
 
 Scénario complet (recherche par nom ou par numéro, émissions, mouvements techniques) : [`docs/superpowers/plans/lot3-captures/`](docs/superpowers/plans/lot3-captures/). Données entièrement fictives.
 
+## Atelier d'intégration
+
+Console web (lot 4) pour préparer le portail d'un client sans éditer de JSON à la main : analyse de la source, points d'entrée, libellés, champs masqués, tables de codes, colonnes d'ouverture, visibles aussitôt dans le portail en mode édition. Les corrections sont écrites dans l'`overrides.json` du projet ; le portail livré n'affiche aucune commande d'édition. L'API de l'atelier n'a pas d'authentification : elle n'écoute que sur 127.0.0.1.
+
+```bash
+./mvnw -pl engine/engine-atelier -am install -DskipTests
+./mvnw -pl engine/engine-atelier spring-boot:run     # API :8090, projet clients/sioucs (--atelier.projet=... pour un autre)
+npm run dev -w engine/engine-atelier-ui              # http://localhost:5190/#/atelier
+```
+
+**Import CSV de libellés** : en-têtes `table;colonne;libellé[;code]`. Sans `code`, la ligne renomme la colonne ; avec `code`, elle ajoute une entrée à la table de codes de la colonne.
+
+```csv
+table;colonne;libellé;code
+PEPERSON;PER_CFAMVIE;Situation familiale;
+PEPERSON;PER_CFAMVIE;Marié(e);M
+```
+
 ## Personnaliser le thème
 
 Le frontend importe la feuille de style du moteur, puis peut surcharger les variables `--pg-*` déclarées sur `.pg-app` :
@@ -165,6 +185,7 @@ Les libellés, colonnes des tableaux, colonnes de recherche et pastille d'état 
 ```bash
 ./mvnw verify                  # tests Java (Testcontainers : Docker requis)
 npm test -w engine/engine-ui   # tests des composants React (Vitest)
+npm test -w engine/engine-atelier-ui  # tests de la console de l'atelier
 ```
 
 ## Feuille de route
