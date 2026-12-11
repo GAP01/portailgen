@@ -9,6 +9,7 @@ import fr.portailgen.core.overrides.Correction;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -20,7 +21,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** API de l'atelier : projet, analyse, corrections unitaires, import CSV de libellés, colonnes et valeurs. */
+/**
+ * API de l'atelier : projet, analyse, corrections unitaires, import CSV de libellés, colonnes et valeurs. Les écritures
+ * exigent un type de contenu ({@code application/json}, {@code text/csv}) qu'un formulaire d'un autre site ne peut pas
+ * envoyer sans requête préalable CORS (refusée) ; voir aussi {@link LocalOriginFilter}.
+ */
 @RestController
 @RequestMapping("/atelier/api")
 public class AtelierController {
@@ -45,22 +50,22 @@ public class AtelierController {
     return service.project();
   }
 
-  @PostMapping("/analyse")
+  @PostMapping(path = "/analyse", consumes = MediaType.APPLICATION_JSON_VALUE)
   public AnalysisSummary analyse(@RequestBody AnalyseRequest req) {
     return service.analyse(req.source(), req.password());
   }
 
-  @PutMapping("/corrections")
+  @PutMapping(path = "/corrections", consumes = MediaType.APPLICATION_JSON_VALUE)
   public Warnings correction(@RequestBody Correction c) {
     return new Warnings(service.apply(c));
   }
 
-  @PostMapping("/import/apercu")
+  @PostMapping(path = "/import/apercu", consumes = "text/csv")
   public ImportPreview apercu(@RequestBody String csv) {
     return service.previewCsv(csv);
   }
 
-  @PostMapping("/import")
+  @PostMapping(path = "/import", consumes = "text/csv")
   public Warnings importer(@RequestBody String csv) {
     return new Warnings(service.applyCsv(csv));
   }
@@ -75,9 +80,9 @@ public class AtelierController {
     return service.distinctValues(table, column);
   }
 
-  @PostMapping("/seed")
-  public ResponseEntity<SeedJob.Status> seed(@RequestBody(required = false) SeedRequest req) {
-    SeedRequest r = req == null ? new SeedRequest(null, null, null) : req;
+  /** Corps JSON obligatoire ({@code {}} pour les valeurs par défaut) : pas de génération sur une requête nue. */
+  @PostMapping(path = "/seed", consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<SeedJob.Status> seed(@RequestBody SeedRequest r) {
     return ResponseEntity.accepted().body(service.startSeed(r.rows(), r.seed(), Boolean.TRUE.equals(r.force())));
   }
 

@@ -179,7 +179,7 @@ class AtelierIT {
     String csv = "table;colonne;libellé\nPERSONNE;PRENOM;Prénom usuel\nCONTRAT;;Contrats d'épargne\n"
         + "INCONNUE;X;Rien\n";
 
-    mvc.perform(post("/atelier/api/import/apercu").contentType("text/plain;charset=UTF-8")
+    mvc.perform(post("/atelier/api/import/apercu").contentType("text/csv;charset=UTF-8")
             .content(csv.getBytes(StandardCharsets.UTF_8)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.lignes").value(3))
@@ -190,7 +190,7 @@ class AtelierIT {
         .andExpect(jsonPath("$.rejetees.length()").value(1));
     assertThat(Files.readString(project.resolve("overrides.json"))).doesNotContain("Prénom usuel");
 
-    mvc.perform(post("/atelier/api/import").contentType("text/plain;charset=UTF-8")
+    mvc.perform(post("/atelier/api/import").contentType("text/csv;charset=UTF-8")
             .content(csv.getBytes(StandardCharsets.UTF_8)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.warnings").isArray());
@@ -204,6 +204,52 @@ class AtelierIT {
       }
     }
     assertThat(contrat).isEqualTo("Contrats d'épargne");
+  }
+
+  @Test
+  void importEnTextePlainRefuse() throws Exception {
+    analyse();
+    byte[] before = Files.readAllBytes(project.resolve("overrides.json"));
+    String csv = "table;colonne;libellé\nPERSONNE;PRENOM;Piège\n";
+    for (String url : new String[] {"/atelier/api/import", "/atelier/api/import/apercu"}) {
+      mvc.perform(post(url).contentType("text/plain;charset=UTF-8").content(csv.getBytes(StandardCharsets.UTF_8)))
+          .andExpect(status().isUnsupportedMediaType());
+    }
+    assertThat(Files.readAllBytes(project.resolve("overrides.json"))).isEqualTo(before);
+  }
+
+  @Test
+  void origineEtrangereRefusee() throws Exception {
+    analyse();
+    byte[] before = Files.readAllBytes(project.resolve("overrides.json"));
+    mvc.perform(put("/atelier/api/corrections").header("Origin", "http://evil.example")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"type\":\"tableLabel\",\"table\":\"PERSONNE\",\"label\":\"Piège\"}"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Origine refusée")));
+    mvc.perform(get("/api/v1/objets").header("Origin", "http://localhost:5191"))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/atelier/api/projet").header("Host", "attaquant.example:8090"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Hôte refusé")));
+    assertThat(Files.readAllBytes(project.resolve("overrides.json"))).isEqualTo(before);
+
+    mvc.perform(get("/atelier/api/projet").header("Origin", "http://localhost:5190").header("Host", "127.0.0.1:8090"))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/v1/objets").header("Origin", "http://127.0.0.1:8090")).andExpect(status().isOk());
+  }
+
+  @Test
+  void seedSansCorpsRefuseEtNonLance() throws Exception {
+    analyse();
+    awaitSeed();
+    String before = getJson("/atelier/api/seed").toString();
+    mvc.perform(post("/atelier/api/seed")).andExpect(status().is4xxClientError());
+    mvc.perform(post("/atelier/api/seed").contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().is4xxClientError());
+    mvc.perform(post("/atelier/api/seed").contentType("text/plain").content("{}"))
+        .andExpect(status().isUnsupportedMediaType());
+    assertThat(getJson("/atelier/api/seed").toString()).isEqualTo(before);
   }
 
   @Test
@@ -267,7 +313,8 @@ class AtelierIT {
       JsonNode s = awaitSeed();
 
       assertThat(s.get("state").asString()).isEqualTo("REFUSED");
-      assertThat(s.get("message").asString()).contains("refus de les supprimer").contains("PERSONNE");
+      assertThat(s.get("message").asString()).contains("Écraser quand même").contains("PERSONNE")
+          .doesNotContain("--force");
       assertThat(personneCount()).isEqualTo(before);
     } finally {
       try (var c = ds().getConnection(); var st = c.createStatement()) {

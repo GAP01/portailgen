@@ -97,7 +97,11 @@ public final class SeedJob implements AutoCloseable {
       return new Status(State.DONE, "Base de démonstration remplie : " + rows + " lignes dans "
           + model.centralTable() + " (graine " + seed + ")", warnings);
     } catch (DemoSchemaWriter.NotADemoDatabaseException e) {
-      return new Status(State.REFUSED, e.getMessage(), List.of());
+      // Le message du moteur cite l'option --force de la ligne de commande : l'atelier propose son propre bouton.
+      String tables = e.tables().isEmpty() ? "" : " (" + String.join(", ", e.tables()) + ")";
+      return new Status(State.REFUSED, "La base contient déjà des tables du modèle" + tables
+          + " et n'a pas été créée par une génération précédente : utilisez « Écraser quand même » pour la remplacer.",
+          List.of());
     }
   }
 

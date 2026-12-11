@@ -51,6 +51,16 @@ class OverridesWriterTest {
   }
 
   @Test
+  void finsDeLigneLfEtPasDEspaceAvantLesDeuxPoints() throws Exception {
+    Overrides o = new Overrides("T", Map.of("T", new Overrides.TableOverride("Lib", List.of("A", "B"), null, null,
+        null, null)), null, null, null);
+    Path out = tmp.resolve("o.json");
+    OverridesWriter.write(o, out);
+    String json = Files.readString(out);
+    assertThat(json).doesNotContain("\r").doesNotContain("\" :").contains("\"centralTable\": \"T\"").endsWith("}\n");
+  }
+
+  @Test
   void echecDuDeplacementNeLaissePasDeTmp() throws Exception {
     Path target = tmp.resolve("cible");
     Files.createDirectories(target);

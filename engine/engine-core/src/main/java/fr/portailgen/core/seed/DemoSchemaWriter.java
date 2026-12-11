@@ -26,8 +26,20 @@ public final class DemoSchemaWriter {
 
   /** La base cible contient déjà des tables du modèle sans avoir été créée par un seed précédent. */
   public static final class NotADemoDatabaseException extends IllegalStateException {
+    private final List<String> tables;
+
     public NotADemoDatabaseException(String message) {
+      this(message, List.of());
+    }
+
+    public NotADemoDatabaseException(String message, List<String> tables) {
       super(message);
+      this.tables = List.copyOf(tables);
+    }
+
+    /** Tables du modèle déjà présentes dans la base. */
+    public List<String> tables() {
+      return tables;
     }
   }
 
@@ -135,7 +147,7 @@ public final class DemoSchemaWriter {
     if (!marker && !existing.isEmpty()) {
       throw new NotADemoDatabaseException("La base cible contient déjà des tables du modèle (" + String.join(", ", existing)
           + ") et n'a pas été créée par `seed` : refus de les supprimer. Utilisez une base de démonstration vide, "
-          + "ou --force si vous êtes certain de pouvoir écraser ces tables.");
+          + "ou --force si vous êtes certain de pouvoir écraser ces tables.", existing);
     }
   }
 

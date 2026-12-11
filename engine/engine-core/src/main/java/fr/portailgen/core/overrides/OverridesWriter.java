@@ -1,22 +1,32 @@
 package fr.portailgen.core.overrides;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import fr.portailgen.core.io.AtomicFiles;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import tools.jackson.core.util.DefaultIndenter;
+import tools.jackson.core.util.DefaultPrettyPrinter;
+import tools.jackson.core.util.Separators;
+import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Écrit {@code overrides.json} : JSON indenté, champs null omis, remplacement atomique du fichier. */
+/**
+ * Écrit {@code overrides.json} : JSON indenté (fins de ligne LF, {@code "clé": valeur}, quel que soit le système, pour
+ * des différences minimales), champs null omis, remplacement atomique du fichier.
+ */
 public final class OverridesWriter {
 
   private static final JsonMapper MAPPER = JsonMapper.builder()
-      .enable(SerializationFeature.INDENT_OUTPUT)
       .disable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
       .changeDefaultPropertyInclusion(i -> i.withValueInclusion(JsonInclude.Include.NON_NULL))
       .build();
+
+  private static final ObjectWriter WRITER = MAPPER.writer().with(new DefaultPrettyPrinter(
+      Separators.createDefaultInstance().withObjectNameValueSpacing(Separators.Spacing.AFTER))
+      .withObjectIndenter(new DefaultIndenter("  ", "\n")));
 
   private OverridesWriter() {
   }
@@ -42,8 +52,8 @@ public final class OverridesWriter {
           tree.remove(section);
         }
       }
-      Files.writeString(tmp, MAPPER.writeValueAsString(tree) + System.lineSeparator());
-      move(tmp, file);
+      Files.writeString(tmp, WRITER.writeValueAsString(tree) + "\n");
+      AtomicFiles.replace(tmp, file);
     } catch (IOException | RuntimeException e) {
       try {
         Files.deleteIfExists(tmp);
@@ -54,21 +64,6 @@ public final class OverridesWriter {
         throw new UncheckedIOException(io);
       }
       throw (RuntimeException) e;
-    }
-  }
-
-  /** Un verrou passager (OneDrive, éditeur) donne AccessDenied : une seconde tentative après 200 ms. */
-  private static void move(Path tmp, Path file) throws IOException {
-    try {
-      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-    } catch (java.nio.file.AccessDeniedException first) {
-      try {
-        Thread.sleep(200);
-      } catch (InterruptedException ie) {
-        Thread.currentThread().interrupt();
-        throw first;
-      }
-      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
   }
 }

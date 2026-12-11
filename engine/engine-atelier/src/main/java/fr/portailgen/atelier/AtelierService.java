@@ -7,6 +7,7 @@ import fr.portailgen.core.ddl.OracleDdlReader;
 import fr.portailgen.core.detect.AnalysisReport;
 import fr.portailgen.core.detect.Detector;
 import fr.portailgen.core.introspect.PostgresIntrospector;
+import fr.portailgen.core.io.AtomicFiles;
 import fr.portailgen.core.mcd.McdReader;
 import fr.portailgen.core.model.MetaColumn;
 import fr.portailgen.core.model.MetaModel;
@@ -21,10 +22,8 @@ import fr.portailgen.core.raw.RawSchema;
 import java.io.IOException;
 import java.io.StringReader;
 import java.math.BigDecimal;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -75,8 +74,13 @@ public class AtelierService implements AutoCloseable {
   public record ImportPreview(int lignes, List<Change> changements, List<String> rejetees) {
   }
 
+  /**
+   * {@code opens} : la colonne ouvre la fiche, avec la même règle que {@code /api/v1} (colonnes d'affichage, sinon la
+   * première colonne de la liste ; jamais sans clé primaire). {@code opensRank} : son rang parmi les colonnes
+   * d'affichage (ordre qui fait aussi le titre des fiches), null si elle n'ouvre pas.
+   */
   public record ColumnView(String name, String label, String detectedLabel, boolean hidden,
-      Map<String, String> codes, boolean opens) {
+      Map<String, String> codes, boolean opens, Integer opensRank) {
   }
 
   public record TableColumns(String table, List<ColumnView> columns) {
@@ -258,7 +262,7 @@ public class AtelierService implements AutoCloseable {
         OverridesWriter.write(next, ov);
         overridesWritten = true;
       }
-      move(tmp, meta);
+      AtomicFiles.replace(tmp, meta);
     } catch (IOException | RuntimeException e) {
       if (overridesWritten) {
         restore(ov, oldOverrides, e);
@@ -286,21 +290,6 @@ public class AtelierService implements AutoCloseable {
     } catch (IOException e) {
       cause.addSuppressed(e);
       LOG.error("overrides.json n'a pas pu être rétabli : {}", e.getMessage());
-    }
-  }
-
-  /** Remplacement atomique ; un verrou passager (OneDrive, éditeur) donne AccessDenied : seconde tentative. */
-  private static void move(Path tmp, Path file) throws IOException {
-    try {
-      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-    } catch (AccessDeniedException first) {
-      try {
-        Thread.sleep(200);
-      } catch (InterruptedException ie) {
-        Thread.currentThread().interrupt();
-        throw first;
-      }
-      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
   }
 
@@ -441,12 +430,19 @@ public class AtelierService implements AutoCloseable {
     MetaTable t = table(m, tableName);
     AnalysisReport det = detected;
     MetaTable dt = det == null ? null : det.model().table(tableName).orElse(null);
+    List<String> display = t.displayColumns() == null ? List.of() : t.displayColumns();
+    List<String> list = (t.listColumns().isEmpty() ? display : t.listColumns()).stream()
+        .filter(n -> t.columns().stream().anyMatch(c -> c.name().equals(n))).toList();
+    boolean openable = !t.primaryKey().isEmpty();
+    boolean anyDisplay = list.stream().anyMatch(display::contains);
     List<ColumnView> cols = new ArrayList<>();
     for (MetaColumn c : t.columns()) {
       String detectedLabel = dt == null ? null : dt.columns().stream().filter(x -> x.name().equals(c.name()))
           .map(MetaColumn::label).findFirst().orElse(null);
-      cols.add(new ColumnView(c.name(), c.label(), detectedLabel, c.hidden(), c.codes(),
-          t.displayColumns() != null && t.displayColumns().contains(c.name())));
+      Integer rank = !openable ? null
+          : anyDisplay ? (display.contains(c.name()) ? display.indexOf(c.name()) : null)
+          : (!list.isEmpty() && list.get(0).equals(c.name()) ? 0 : null);
+      cols.add(new ColumnView(c.name(), c.label(), detectedLabel, c.hidden(), c.codes(), rank != null, rank));
     }
     return new TableColumns(t.name(), cols);
   }

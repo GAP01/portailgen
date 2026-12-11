@@ -94,6 +94,41 @@ class AtelierServiceTest {
         .codes()).containsEntry("PAR", "Paris").containsEntry("LYO", "Lyon");
   }
 
+  private static Map<String, Integer> opening(AtelierService s, String table) {
+    Map<String, Integer> out = new java.util.LinkedHashMap<>();
+    s.columns(table).columns().stream().filter(ColumnView::opens).forEach(c -> out.put(c.name(), c.opensRank()));
+    return out;
+  }
+
+  @Test
+  void colonnesOuvranteDansLOrdreDesColonnesDAffichage() {
+    AtelierService s = service();
+    s.analyse(DDL, null);
+    s.apply(new Correction.OpenColumns("PERSONNE", java.util.List.of("PRENOM", "NOM")));
+
+    assertThat(opening(s, "PERSONNE")).containsExactly(Map.entry("NOM", 1), Map.entry("PRENOM", 0));
+    for (ColumnView c : s.columns("PERSONNE").columns()) {
+      assertThat(c.opensRank() != null).isEqualTo(c.opens());
+    }
+  }
+
+  @Test
+  void sansColonneDAffichageListeeLaPremiereColonneOuvre() {
+    AtelierService s = service();
+    s.analyse(DDL, null);
+    // Colonnes de liste sans aucune colonne d'affichage : l'API ouvre par la première colonne de la liste.
+    s.apply(new Correction.OpenColumns("PERSONNE", java.util.List.of("DT_NAISS")));
+    Overrides o = Overrides.read(project.resolve("overrides.json"));
+    Overrides.TableOverride t = o.tables().get("PERSONNE");
+    Overrides next = new Overrides(o.centralTable(), Map.of("PERSONNE", new Overrides.TableOverride(t.label(),
+        t.displayColumns(), t.columns(), java.util.List.of("VILLE", "NOM"), t.searchColumns(), t.badge())),
+        o.links(), o.extraLinks(), o.removedLinks());
+    fr.portailgen.core.overrides.OverridesWriter.write(next, project.resolve("overrides.json"));
+    s.analyse(DDL, null);
+
+    assertThat(opening(s, "PERSONNE")).containsExactly(Map.entry("VILLE", 0));
+  }
+
   @Test
   void tableCentraleEtFakeConserves() throws Exception {
     Files.writeString(project.resolve("overrides.json"), """
