@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AtelierApi, ImportPreview } from './atelierApi';
+import { Warnings } from './Warnings';
 
 export function ImportCsv({ api }: { api: AtelierApi }) {
   const [text, setText] = useState<string | null>(null);
@@ -69,7 +70,7 @@ export function ImportCsv({ api }: { api: AtelierApi }) {
       {warnings && (
         <div>
           <p>Libellés appliqués.</p>
-          <ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          <Warnings items={warnings} />
         </div>
       )}
     </div>

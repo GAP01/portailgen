@@ -49,3 +49,14 @@ describe('Console', () => {
     expect((screen.getByLabelText('Mot de passe') as HTMLInputElement).value).toBe('');
   });
 });
+
+describe('Warnings', () => {
+  it('replie la liste des avertissements dans un details', async () => {
+    const { Warnings } = await import('./Warnings');
+    const { container } = render(<Warnings items={['a', 'b']} />);
+    const d = container.querySelector('details');
+    expect(d).not.toBeNull();
+    expect(d!.open).toBe(false);
+    expect(d!.querySelector('summary')!.textContent).toBe('Avertissements (2)');
+  });
+});

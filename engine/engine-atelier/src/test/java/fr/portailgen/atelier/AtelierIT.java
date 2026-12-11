@@ -132,7 +132,7 @@ class AtelierIT {
   @Test
   void pointEntreeEtRecherche() throws Exception {
     analyse();
-    correct("{\"type\":\"entryPoint\",\"table\":\"PERSONNE\",\"active\":true}");
+    correct("{\"type\":\"entryPoint\",\"table\":\"CONTRAT\",\"active\":false}");
 
     JsonNode objets = getJson("/api/v1/objets");
     long entries = 0;

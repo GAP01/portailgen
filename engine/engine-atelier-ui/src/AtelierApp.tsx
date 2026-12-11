@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PortailApp, type Edition } from '@portailgen/engine-ui';
 import { createAtelierApi } from './atelierApi';
 import { Console } from './Console';
+import './atelier.css';
 
 function useHash(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -31,7 +32,7 @@ export function AtelierApp() {
   return (
     <>
       <div role="status" className="atelier-banner">
-        Mode édition : vos corrections sont enregistrées dans overrides.json{' '}
+        <span>Mode édition — vos corrections sont enregistrées dans overrides.json</span>
         <a href="#/atelier">Retour à la console</a>
       </div>
       <PortailApp apiBaseUrl="/api/v1" title={title} edition={edition} />

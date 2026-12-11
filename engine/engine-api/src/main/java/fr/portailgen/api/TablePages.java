@@ -26,7 +26,7 @@ import java.util.Map;
 public final class TablePages {
 
   /** Tri des libellés à la française : accents et casse ignorés au premier niveau (« Échéance » avant « Versement »). */
-  static final Comparator<String> LABEL_ORDER = frenchOrder();
+  public static final Comparator<String> LABEL_ORDER = frenchOrder();
 
   private static Comparator<String> frenchOrder() {
     Collator c = Collator.getInstance(Locale.FRENCH);

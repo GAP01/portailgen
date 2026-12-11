@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AtelierApi, Bilan, ProjectInfo, SeedStatus, Source } from './atelierApi';
 import { ImportCsv } from './ImportCsv';
+import { Warnings } from './Warnings';
+import './atelier.css';
 
 const SEED_POLL_MS = 2000;
 
@@ -81,10 +83,14 @@ export function Console({ api, onOpenPortal }: { api: AtelierApi; onOpenPortal?:
   }
 
   return (
-    <main className="atelier-console">
-      <h1>Atelier PortailGen{projet?.nom ? ` · ${projet.nom}` : ''}</h1>
+    <div className="pg-app atelier-console">
+      <header className="atelier-bar">
+        <h1>Atelier PortailGen</h1>
+        {projet?.nom && <span className="atelier-project">{projet.nom}</span>}
+      </header>
+      <main className="atelier-page"><div className="atelier-grid">
 
-      <section>
+      <section className="atelier-card">
         <h2>① Source</h2>
         <fieldset>
           <legend>Type de source</legend>
@@ -106,18 +112,18 @@ export function Console({ api, onOpenPortal }: { api: AtelierApi; onOpenPortal?:
         {analyseError && <p role="alert" className="atelier-error">{analyseError}</p>}
         {bilan && (
           <div>
-            <p>✔ {bilan.tables} tables · {bilan.columns} colonnes · {bilan.links} liens détectés · {bilan.warnings.length} avertissements</p>
-            {bilan.warnings.length > 0 && <ul>{bilan.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+            <p className="atelier-summary">✔ {bilan.tables} tables · {bilan.columns} colonnes · {bilan.links} liens détectés · {bilan.warnings.length} avertissements</p>
+            <Warnings items={bilan.warnings} />
           </div>
         )}
       </section>
 
-      <section>
+      <section className="atelier-card">
         <h2>② Données de démonstration</h2>
         {projet?.base && <p>Base : {projet.base}{projet.schema ? ` / ${projet.schema}` : ''}</p>}
         <label>Nombre de personnes <input inputMode="numeric" value={rows} onChange={(e) => setRows(e.target.value)} /></label>
         <button type="button" disabled={running} onClick={() => void startSeed(false)}>Générer les données</button>
-        <p>Facultatif si la base contient déjà les données.</p>
+        <p className="atelier-hint">Facultatif si la base contient déjà les données.</p>
         {seedError && <p role="alert" className="atelier-error">{seedError}</p>}
         {seed?.state === 'RUNNING' && <p role="status">Génération en cours…</p>}
         {seed?.state === 'DONE' && <p role="status">{seed.message}</p>}
@@ -125,21 +131,22 @@ export function Console({ api, onOpenPortal }: { api: AtelierApi; onOpenPortal?:
         {seed?.state === 'REFUSED' && (
           <div role="alert">
             <p>{seed.message}</p>
-            <button type="button" onClick={overwrite}>Écraser quand même</button>
+            <button type="button" className="atelier-secondary" onClick={overwrite}>Écraser quand même</button>
           </div>
         )}
-        {seed && seed.warnings.length > 0 && <ul>{seed.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+        {seed && <Warnings items={seed.warnings} />}
       </section>
 
-      <section>
+      <section className="atelier-card">
         <h2>③ Libellés</h2>
         <ImportCsv api={api} />
       </section>
 
-      <section>
+      <section className="atelier-card">
         <h2>④ Portail</h2>
         <button type="button" onClick={onOpenPortal ?? (() => { window.location.hash = '#/'; })}>Ouvrir le portail en mode édition →</button>
       </section>
-    </main>
+      </div></main>
+    </div>
   );
 }

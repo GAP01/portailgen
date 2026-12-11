@@ -140,4 +140,42 @@ class AtelierServiceTest {
     assertThat(column(s, "PERSONNE", "NOM").label()).isEqualTo(label);
     assertThat(project.resolve("metamodel.json.tmp")).doesNotExist();
   }
+
+  @Test
+  void retraitDUnPointDEntreeImplicitMaterialiseLaListe() {
+    AtelierService s = service();
+    s.analyse(DDL, null);
+
+    s.apply(new Correction.EntryPoint("PERSONNE", false, null));
+
+    var m = s.portal().current().model();
+    assertThat(m.isEntryPoint("PERSONNE")).isFalse();
+    assertThat(m.isEntryPoint("CONTRAT")).isTrue();
+    assertThat(Overrides.read(project.resolve("overrides.json")).entryPoints()).containsExactly("CONTRAT");
+  }
+
+  @Test
+  void ajoutDUnPointDEntreeImplicitNeChangeRien() throws Exception {
+    AtelierService s = service();
+    s.analyse(DDL, null);
+
+    s.apply(new Correction.EntryPoint("PERSONNE", true, null));
+
+    var m = s.portal().current().model();
+    assertThat(m.isEntryPoint("PERSONNE")).isTrue();
+    assertThat(m.isEntryPoint("CONTRAT")).isTrue();
+    assertThat(m.entryPoints()).isEmpty();
+  }
+
+  @Test
+  void seulsLesNouveauxAvertissementsSontRendus() throws Exception {
+    Files.writeString(project.resolve("overrides.json"),
+        "{\"tables\": {\"DISPARUE\": {\"label\": \"X\"}}}\n");
+    AtelierService s = service();
+    var bilan = s.analyse(DDL, null);
+    assertThat(bilan.warnings()).isNotEmpty();
+
+    assertThat(s.apply(new Correction.TableLabel("PERSONNE", "Personne"))).isEmpty();
+    assertThat(s.applyCsv("table;colonne;libellé\nPERSONNE;NOM;Nom de famille\n")).isEmpty();
+  }
 }

@@ -2,6 +2,7 @@ package fr.portailgen.atelier;
 
 import fr.portailgen.api.PortailContext;
 import fr.portailgen.api.SwappablePortailContextSource;
+import fr.portailgen.api.TablePages;
 import fr.portailgen.core.ddl.OracleDdlReader;
 import fr.portailgen.core.detect.AnalysisReport;
 import fr.portailgen.core.detect.Detector;
@@ -25,6 +26,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +99,8 @@ public class AtelierService implements AutoCloseable {
   /** Schéma détecté (avant overrides) de la dernière analyse ; null si aucune analyse dans cette session. */
   private volatile AnalysisReport detected;
   private volatile AnalysisSummary lastSummary;
+  /** Avertissements de la dernière fusion : seuls les nouveaux sont rendus après une correction. */
+  private volatile List<String> lastWarnings = List.of();
   private volatile String state;
   private final SeedJob seedJob = new SeedJob();
 
@@ -198,6 +203,7 @@ public class AtelierService implements AutoCloseable {
     AnalysisReport merged = new OverridesMerger().merge(det, readOverrides());
     commit(null, merged.model());
     detected = det;
+    lastWarnings = merged.warnings();
     try {
       project = project.withSource(s);
     } catch (RuntimeException e) {
@@ -298,11 +304,30 @@ public class AtelierService implements AutoCloseable {
     }
   }
 
-  /** Applique une correction ; renvoie les avertissements de la refusion. */
+  /** Applique une correction ; renvoie les avertissements de la refusion apparus avec elle. */
   public synchronized List<String> apply(Correction c) {
     requireAnalysis();
     validate(model(), c);
-    return write(c.applyTo(readOverrides()));
+    Overrides o = readOverrides();
+    if (c instanceof Correction.EntryPoint e && (o.entryPoints() == null || o.entryPoints().isEmpty())) {
+      // Tous les objets sont implicitement des points d'entrée : on matérialise la liste avant de retirer ou de placer.
+      if (e.active() && e.position() == null) {
+        return List.of();
+      }
+      o = new Overrides(o.centralTable(), o.tables(), o.links(), o.extraLinks(), o.removedLinks(), o.shortcuts(),
+          implicitEntryPoints());
+    }
+    return write(c.applyTo(o));
+  }
+
+  /** Tables du modèle courant dans l'ordre servi par {@code /api/v1/objets} quand aucune liste n'est définie. */
+  private List<String> implicitEntryPoints() {
+    MetaModel m = model();
+    String central = m.centralTable();
+    return m.tables().stream()
+        .sorted(Comparator.comparing((MetaTable t) -> !t.name().equals(central))
+            .thenComparing(MetaTable::label, TablePages.LABEL_ORDER))
+        .map(MetaTable::name).toList();
   }
 
   private void requireAnalysis() {
@@ -315,7 +340,10 @@ public class AtelierService implements AutoCloseable {
   private List<String> write(Overrides next) {
     AnalysisReport merged = new OverridesMerger().merge(detected, next);
     commit(next, merged.model());
-    return merged.warnings();
+    List<String> before = lastWarnings;
+    lastWarnings = merged.warnings();
+    HashSet<String> known = new HashSet<>(before);
+    return merged.warnings().stream().filter(w -> !known.contains(w)).toList();
   }
 
   /** Table et colonnes visées par la correction : connues du modèle courant, sinon refus (rien n'est écrit). */
