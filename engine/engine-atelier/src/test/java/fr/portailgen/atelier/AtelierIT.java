@@ -159,6 +159,21 @@ class AtelierIT {
   }
 
   @Test
+  void correctionIllisible() throws Exception {
+    byte[] before = Files.readAllBytes(project.resolve("overrides.json"));
+
+    mvc.perform(put("/atelier/api/corrections").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"type\":\"inconnu\",\"table\":\"PERSONNE\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Correction illisible : ")));
+    mvc.perform(put("/atelier/api/corrections").contentType(MediaType.APPLICATION_JSON).content("{pas du json"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Correction illisible : ")));
+
+    assertThat(Files.readAllBytes(project.resolve("overrides.json"))).isEqualTo(before);
+  }
+
+  @Test
   void importCsv() throws Exception {
     analyse();
     String csv = "table;colonne;libellé\nPERSONNE;PRENOM;Prénom usuel\nCONTRAT;;Contrats d'épargne\n"

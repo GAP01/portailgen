@@ -17,10 +17,13 @@ import fr.portailgen.core.overrides.Overrides;
 import fr.portailgen.core.overrides.OverridesMerger;
 import fr.portailgen.core.overrides.OverridesWriter;
 import fr.portailgen.core.raw.RawSchema;
+import java.io.IOException;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +32,8 @@ import java.util.concurrent.ExecutorService;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -41,6 +46,8 @@ public class AtelierService {
 
   private static final Logger LOG = LoggerFactory.getLogger(AtelierService.class);
   static final int MAX_VALUES = 200;
+  /** Délai (secondes) de la lecture des valeurs distinctes. */
+  static final int VALUES_TIMEOUT_SECONDS = 5;
 
   /** Refus à rendre au client avec ce statut et ce message (français). */
   public static final class Refus extends RuntimeException {
@@ -81,6 +88,8 @@ public class AtelierService {
   }
 
   private final JdbcTemplate jdbc;
+  /** Lecture des valeurs distinctes, bornée par {@link #VALUES_TIMEOUT_SECONDS}. */
+  private final JdbcTemplate valuesJdbc;
   private final ExecutorService searchExecutor;
   private final SwappablePortailContextSource portal;
   private volatile AtelierProject project;
@@ -92,6 +101,8 @@ public class AtelierService {
   public AtelierService(AtelierProject project, JdbcTemplate jdbc, ExecutorService searchExecutor) {
     this.project = project;
     this.jdbc = jdbc;
+    this.valuesJdbc = new JdbcTemplate(jdbc.getDataSource());
+    this.valuesJdbc.setQueryTimeout(VALUES_TIMEOUT_SECONDS);
     this.searchExecutor = searchExecutor;
     this.portal = new SwappablePortailContextSource(context(new MetaModel("", List.of(), List.of(), null)));
     this.state = "vide";
@@ -184,9 +195,13 @@ public class AtelierService {
     }
     AnalysisReport det = new Detector().detect(raw, label);
     AnalysisReport merged = new OverridesMerger().merge(det, readOverrides());
-    publish(merged.model());
+    commit(null, merged.model());
     detected = det;
-    project = project.withSource(s);
+    try {
+      project = project.withSource(s);
+    } catch (RuntimeException e) {
+      LOG.warn("Source non mémorisée dans atelier.json : {}", e.getMessage());
+    }
     state = "analyse";
     MetaModel m = merged.model();
     lastSummary = new AnalysisSummary(m.tables().size(), m.tables().stream().mapToInt(t -> t.columns().size()).sum(),
@@ -217,9 +232,69 @@ public class AtelierService {
     }
   }
 
-  private void publish(MetaModel m) {
-    MetaModelJson.write(m, project.metamodel());
-    portal.replace(context(m));
+  /**
+   * Tout ou rien : le contexte est construit avant toute écriture ; {@code metamodel.json} est écrit dans un fichier
+   * temporaire, puis {@code overrides.json} (si {@code next} non null), puis le métamodèle est mis en place et le
+   * contexte remplacé. Un échec rétablit l'ancien {@code overrides.json} ; le contexte servi reste l'ancien.
+   */
+  private void commit(Overrides next, MetaModel m) {
+    PortailContext ctx = context(m);
+    Path meta = project.metamodel();
+    Path tmp = meta.resolveSibling(meta.getFileName() + ".tmp");
+    Path ov = project.overrides();
+    byte[] oldOverrides = null;
+    boolean overridesWritten = false;
+    try {
+      MetaModelJson.write(m, tmp);
+      if (next != null) {
+        oldOverrides = Files.exists(ov) ? Files.readAllBytes(ov) : null;
+        OverridesWriter.write(next, ov);
+        overridesWritten = true;
+      }
+      move(tmp, meta);
+    } catch (IOException | RuntimeException e) {
+      if (overridesWritten) {
+        restore(ov, oldOverrides, e);
+      }
+      LOG.warn("Écriture impossible : {}", e.toString());
+      throw new Refus(HttpStatus.INTERNAL_SERVER_ERROR,
+          "Écriture impossible (" + e.getMessage() + ") : aucune modification n'a été appliquée.");
+    } finally {
+      try {
+        Files.deleteIfExists(tmp);
+      } catch (IOException e) {
+        LOG.warn("Fichier temporaire non supprimé : {}", tmp);
+      }
+    }
+    portal.replace(ctx);
+  }
+
+  private static void restore(Path ov, byte[] old, Exception cause) {
+    try {
+      if (old == null) {
+        Files.deleteIfExists(ov);
+      } else {
+        Files.write(ov, old);
+      }
+    } catch (IOException e) {
+      cause.addSuppressed(e);
+      LOG.error("overrides.json n'a pas pu être rétabli : {}", e.getMessage());
+    }
+  }
+
+  /** Remplacement atomique ; un verrou passager (OneDrive, éditeur) donne AccessDenied : seconde tentative. */
+  private static void move(Path tmp, Path file) throws IOException {
+    try {
+      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    } catch (AccessDeniedException first) {
+      try {
+        Thread.sleep(200);
+      } catch (InterruptedException ie) {
+        Thread.currentThread().interrupt();
+        throw first;
+      }
+      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
   }
 
   /** Applique une correction ; renvoie les avertissements de la refusion. */
@@ -237,9 +312,8 @@ public class AtelierService {
   }
 
   private List<String> write(Overrides next) {
-    OverridesWriter.write(next, project.overrides());
     AnalysisReport merged = new OverridesMerger().merge(detected, next);
-    publish(merged.model());
+    commit(next, merged.model());
     return merged.warnings();
   }
 
@@ -358,7 +432,16 @@ public class AtelierService {
     String from = schema == null || schema.isBlank() ? quote(t.name()) : quote(schema) + "." + quote(t.name());
     String sql = "SELECT " + col + ", count(*) FROM " + from + " GROUP BY " + col + " ORDER BY 2 DESC LIMIT "
         + MAX_VALUES;
-    return jdbc.query(sql, (rs, i) -> new ValueCount(text(rs.getObject(1)), rs.getLong(2)));
+    try {
+      return valuesJdbc.query(sql, (rs, i) -> new ValueCount(text(rs.getObject(1)), rs.getLong(2)));
+    } catch (QueryTimeoutException e) {
+      throw new Refus(HttpStatus.SERVICE_UNAVAILABLE, "Lecture des valeurs de " + t.name() + "." + c.name()
+          + " trop longue (plus de " + VALUES_TIMEOUT_SECONDS + " s) : réessayez plus tard.");
+    } catch (DataAccessException e) {
+      LOG.warn("Lecture des valeurs impossible ({}.{}) : {}", t.name(), c.name(), e.getMessage());
+      throw new Refus(HttpStatus.SERVICE_UNAVAILABLE,
+          "Lecture des valeurs de " + t.name() + "." + c.name() + " impossible : base indisponible ou table absente.");
+    }
   }
 
   private static String text(Object v) {

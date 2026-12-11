@@ -6,9 +6,11 @@ import fr.portailgen.atelier.AtelierService.ImportPreview;
 import fr.portailgen.atelier.AtelierService.ProjectInfo;
 import fr.portailgen.atelier.AtelierService.ValueCount;
 import fr.portailgen.core.overrides.Correction;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,6 +70,16 @@ public class AtelierController {
   @GetMapping("/tables/{table}/colonnes/{column}/valeurs")
   public List<ValueCount> valeurs(@PathVariable String table, @PathVariable String column) {
     return service.distinctValues(table, column);
+  }
+
+  /** Corps illisible (JSON mal formé, {@code type} de correction inconnu) : 400 en français, sans trace. */
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  ResponseEntity<Map<String, String>> illisible(HttpMessageNotReadableException e, HttpServletRequest req) {
+    String what = req.getRequestURI().endsWith("/corrections") ? "Correction illisible" : "Requête illisible";
+    Throwable cause = e.getMostSpecificCause();
+    String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage().lines()
+        .findFirst().orElse("");
+    return ResponseEntity.badRequest().body(Map.of("message", what + " : " + detail));
   }
 
   @ExceptionHandler(AtelierService.Refus.class)
