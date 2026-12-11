@@ -28,6 +28,9 @@ public class AtelierController {
   public record AnalyseRequest(AtelierSource source, String password) {
   }
 
+  public record SeedRequest(Integer rows, Long seed, Boolean force) {
+  }
+
   public record Warnings(List<String> warnings) {
   }
 
@@ -70,6 +73,17 @@ public class AtelierController {
   @GetMapping("/tables/{table}/colonnes/{column}/valeurs")
   public List<ValueCount> valeurs(@PathVariable String table, @PathVariable String column) {
     return service.distinctValues(table, column);
+  }
+
+  @PostMapping("/seed")
+  public ResponseEntity<SeedJob.Status> seed(@RequestBody(required = false) SeedRequest req) {
+    SeedRequest r = req == null ? new SeedRequest(null, null, null) : req;
+    return ResponseEntity.accepted().body(service.startSeed(r.rows(), r.seed(), Boolean.TRUE.equals(r.force())));
+  }
+
+  @GetMapping("/seed")
+  public SeedJob.Status seedEtat() {
+    return service.seedStatus();
   }
 
   /** Corps illisible (JSON mal formé, {@code type} de correction inconnu) : 400 en français, sans trace. */

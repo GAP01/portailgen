@@ -42,7 +42,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * le réécrit, refusionne avec le schéma détecté gardé en mémoire, réécrit {@code metamodel.json} et remplace le
  * contexte servi sous {@code /api/v1}. Les écritures sont sérialisées (une seule à la fois).
  */
-public class AtelierService {
+public class AtelierService implements AutoCloseable {
 
   private static final Logger LOG = LoggerFactory.getLogger(AtelierService.class);
   static final int MAX_VALUES = 200;
@@ -97,6 +97,7 @@ public class AtelierService {
   private volatile AnalysisReport detected;
   private volatile AnalysisSummary lastSummary;
   private volatile String state;
+  private final SeedJob seedJob = new SeedJob();
 
   public AtelierService(AtelierProject project, JdbcTemplate jdbc, ExecutorService searchExecutor) {
     this.project = project;
@@ -442,6 +443,33 @@ public class AtelierService {
       throw new Refus(HttpStatus.SERVICE_UNAVAILABLE,
           "Lecture des valeurs de " + t.name() + "." + c.name() + " impossible : base indisponible ou table absente.");
     }
+  }
+
+  /** Lance la génération des données de démonstration pour le modèle courant (409 si déjà en cours). */
+  public SeedJob.Status startSeed(Integer rows, Long seed, boolean force) {
+    int n = rows == null ? 1000 : rows;
+    if (n < 1) {
+      throw new Refus(HttpStatus.BAD_REQUEST, "Nombre de lignes invalide : " + n + " (au moins 1).");
+    }
+    MetaModel m = model();
+    if (m.tables().isEmpty() || m.centralTable() == null) {
+      throw new Refus(HttpStatus.CONFLICT, "Lancez l'analyse : aucune table centrale à remplir.");
+    }
+    return seedJob.start(project, m, n, seed == null ? 42L : seed, force, this::refreshPortal);
+  }
+
+  public SeedJob.Status seedStatus() {
+    return seedJob.status();
+  }
+
+  /** Reconstruit le contexte servi (comptes à jour) sans toucher aux fichiers du projet. */
+  private synchronized void refreshPortal() {
+    portal.replace(context(model()));
+  }
+
+  @Override
+  public void close() {
+    seedJob.close();
   }
 
   private static String text(Object v) {

@@ -222,6 +222,88 @@ class AtelierIT {
         .andExpect(status().isBadRequest());
   }
 
+  private static PGSimpleDataSource ds() {
+    PGSimpleDataSource ds = new PGSimpleDataSource();
+    ds.setUrl(PG.getJdbcUrl());
+    ds.setUser(PG.getUsername());
+    ds.setPassword(PG.getPassword());
+    return ds;
+  }
+
+  private long personneCount() throws Exception {
+    try (var c = ds().getConnection(); var st = c.createStatement();
+        var rs = st.executeQuery("SELECT count(*) FROM \"PERSONNE\"")) {
+      rs.next();
+      return rs.getLong(1);
+    }
+  }
+
+  private JsonNode awaitSeed() throws Exception {
+    for (int i = 0; i < 600; i++) {
+      JsonNode s = getJson("/atelier/api/seed");
+      if (!s.get("state").asString().equals("RUNNING")) {
+        return s;
+      }
+      Thread.sleep(100);
+    }
+    throw new AssertionError("Génération toujours en cours");
+  }
+
+  private void startSeed(String json) throws Exception {
+    mvc.perform(post("/atelier/api/seed").contentType(MediaType.APPLICATION_JSON).content(json))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.state").value("RUNNING"));
+  }
+
+  @Test
+  void seedRefuseSansForce() throws Exception {
+    analyse();
+    try (var c = ds().getConnection(); var st = c.createStatement()) {
+      st.execute("DROP TABLE \"portailgen_demo\"");
+    }
+    try {
+      long before = personneCount();
+      startSeed("{\"rows\": 7}");
+      JsonNode s = awaitSeed();
+
+      assertThat(s.get("state").asString()).isEqualTo("REFUSED");
+      assertThat(s.get("message").asString()).contains("refus de les supprimer").contains("PERSONNE");
+      assertThat(personneCount()).isEqualTo(before);
+    } finally {
+      try (var c = ds().getConnection(); var st = c.createStatement()) {
+        st.execute("CREATE TABLE IF NOT EXISTS \"portailgen_demo\" (created_at timestamp DEFAULT now())");
+      }
+    }
+  }
+
+  @Test
+  void seedTermine() throws Exception {
+    analyse();
+    startSeed("{\"rows\": 50, \"seed\": 7}");
+    JsonNode s = awaitSeed();
+
+    assertThat(s.get("state").asString()).isEqualTo("DONE");
+    assertThat(s.get("message").asString()).contains("50 lignes");
+    long count = -1;
+    for (JsonNode o : getJson("/api/v1/objets")) {
+      if (o.get("name").asString().equals("PERSONNE")) {
+        count = o.get("count").asLong();
+      }
+    }
+    assertThat(count).isEqualTo(50);
+  }
+
+  @Test
+  void seedConcurrent() throws Exception {
+    analyse();
+    startSeed("{\"rows\": 20000}");
+    mvc.perform(post("/atelier/api/seed").contentType(MediaType.APPLICATION_JSON).content("{\"rows\": 5}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message").exists());
+
+    assertThat(awaitSeed().get("state").asString()).isEqualTo("DONE");
+  }
+
   @Test
   void projet() throws Exception {
     JsonNode p = getJson("/atelier/api/projet");
