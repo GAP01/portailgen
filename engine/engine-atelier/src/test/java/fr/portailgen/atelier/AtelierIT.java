@@ -301,7 +301,12 @@ class AtelierIT {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.message").exists());
 
-    assertThat(awaitSeed().get("state").asString()).isEqualTo("DONE");
+    try {
+      assertThat(awaitSeed().get("state").asString()).isEqualTo("DONE");
+    } finally {
+      startSeed("{\"rows\": 50}");
+      awaitSeed();
+    }
   }
 
   @Test

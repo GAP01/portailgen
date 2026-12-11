@@ -38,18 +38,47 @@ public final class SeedJob implements AutoCloseable {
     return status;
   }
 
+  /** Travail à exécuter en tâche de fond ; renvoie le bilan. */
+  interface Task {
+    Status run();
+  }
+
   /** Lance la génération ; 409 si une autre est en cours. {@code onDone} est appelé après un succès. */
   synchronized Status start(AtelierProject project, MetaModel model, int rows, long seed, boolean force,
       Runnable onDone) {
+    return launch(() -> run(project, model, rows, seed, force, onDone));
+  }
+
+  synchronized Status launch(Task task) {
     if (status.state() == State.RUNNING) {
       throw new AtelierService.Refus(HttpStatus.CONFLICT, "Une génération de données est déjà en cours.");
     }
-    status = new Status(State.RUNNING, null, List.of());
-    executor.execute(() -> run(project, model, rows, seed, force, onDone));
-    return status;
+    Status running = new Status(State.RUNNING, null, List.of());
+    status = running;
+    try {
+      executor.execute(() -> {
+        Status end;
+        try {
+          end = task.run();
+        } catch (Throwable e) {
+          LOG.warn("Génération des données en échec : {}", e.toString());
+          end = failed(e);
+        }
+        status = end;
+      });
+    } catch (RuntimeException e) {
+      status = failed(e);
+      throw new AtelierService.Refus(HttpStatus.SERVICE_UNAVAILABLE, "Génération impossible : atelier en arrêt.");
+    }
+    return running;
   }
 
-  private void run(AtelierProject project, MetaModel model, int rows, long seed, boolean force, Runnable onDone) {
+  private static Status failed(Throwable e) {
+    String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    return new Status(State.FAILED, "Génération impossible : " + m, List.of());
+  }
+
+  private Status run(AtelierProject project, MetaModel model, int rows, long seed, boolean force, Runnable onDone) {
     try {
       PGSimpleDataSource ds = new PGSimpleDataSource();
       ds.setUrl(project.jdbcUrl());
@@ -65,13 +94,10 @@ public final class SeedJob implements AutoCloseable {
         warnings = new java.util.ArrayList<>(warnings);
         warnings.add("Comptes non rafraîchis : " + e.getMessage());
       }
-      status = new Status(State.DONE, "Base de démonstration remplie : " + rows + " lignes dans "
+      return new Status(State.DONE, "Base de démonstration remplie : " + rows + " lignes dans "
           + model.centralTable() + " (graine " + seed + ")", warnings);
     } catch (DemoSchemaWriter.NotADemoDatabaseException e) {
-      status = new Status(State.REFUSED, e.getMessage(), List.of());
-    } catch (RuntimeException e) {
-      LOG.warn("Génération des données en échec : {}", e.toString());
-      status = new Status(State.FAILED, "Génération impossible : " + e.getMessage(), List.of());
+      return new Status(State.REFUSED, e.getMessage(), List.of());
     }
   }
 
