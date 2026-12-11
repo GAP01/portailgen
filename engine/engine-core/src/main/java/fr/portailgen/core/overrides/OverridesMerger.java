@@ -73,8 +73,30 @@ public final class OverridesMerger {
     }
     MetaSeedHints hints = buildSeedHints(withLinks, in.seedHints(), overrides, warnings);
 
-    return new AnalysisReport(new MetaModel(in.source(), tables, finalLinks, central, List.copyOf(shortcuts), hints),
+    List<String> entryPoints = buildEntryPoints(withLinks, overrides.entryPoints(), warnings);
+
+    return new AnalysisReport(
+        new MetaModel(in.source(), tables, finalLinks, central, List.copyOf(shortcuts), hints, entryPoints),
         List.copyOf(warnings));
+  }
+
+  private static List<String> buildEntryPoints(MetaModel m, List<String> wanted, List<String> warnings) {
+    if (wanted == null) {
+      return List.of();
+    }
+    if (wanted.isEmpty()) {
+      warnings.add("Correction ignorée : la liste entryPoints est vide ; toutes les tables restent des points d'entrée.");
+      return List.of();
+    }
+    List<String> out = new ArrayList<>();
+    for (String name : wanted) {
+      if (m.table(name).isEmpty()) {
+        warnings.add("Point d'entrée ignoré : la table « " + name + " » n'existe pas dans le modèle.");
+      } else if (!out.contains(name)) {
+        out.add(name);
+      }
+    }
+    return List.copyOf(out);
   }
 
   private static Optional<MetaShortcut> buildShortcut(MetaModel m, Overrides.ShortcutOverride s,

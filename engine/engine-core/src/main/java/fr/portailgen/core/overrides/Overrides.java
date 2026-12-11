@@ -11,7 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Corrections manuelles d'un administrateur (fichier {@code overrides.json}), réappliquées à chaque analyse. */
 public record Overrides(String centralTable, Map<String, TableOverride> tables,
     Map<String, LinkOverride> links, List<ExtraLink> extraLinks, List<String> removedLinks,
-    List<ShortcutOverride> shortcuts) {
+    List<ShortcutOverride> shortcuts, List<String> entryPoints) {
 
   private static final JsonMapper MAPPER = JsonMapper.builder()
       .enable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
@@ -25,8 +25,13 @@ public record Overrides(String centralTable, Map<String, TableOverride> tables,
   }
 
   public Overrides(String centralTable, Map<String, TableOverride> tables, Map<String, LinkOverride> links,
+      List<ExtraLink> extraLinks, List<String> removedLinks, List<ShortcutOverride> shortcuts) {
+    this(centralTable, tables, links, extraLinks, removedLinks, shortcuts, null);
+  }
+
+  public Overrides(String centralTable, Map<String, TableOverride> tables, Map<String, LinkOverride> links,
       List<ExtraLink> extraLinks, List<String> removedLinks) {
-    this(centralTable, tables, links, extraLinks, removedLinks, null);
+    this(centralTable, tables, links, extraLinks, removedLinks, null, null);
   }
 
   /** Valeur null = non corrigé ; {@code searchColumns: []} exclut la table de la recherche. */
@@ -75,7 +80,7 @@ public record Overrides(String centralTable, Map<String, TableOverride> tables,
   }
 
   public static Overrides empty() {
-    return new Overrides(null, null, null, null, null);
+    return new Overrides(null, null, null, null, null, null, null);
   }
 
   /** Fichier absent → corrections vides ; toute section absente → vide. */
